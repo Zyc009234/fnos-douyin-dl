@@ -14,7 +14,7 @@ function douyinToNas(NAS) {
     if (!window.open(noteTarget, 'douyin_to_nas', 'width=460,height=360')) location.href = noteTarget;
     return;
   }
-  var NOT_FOUND = '没有找到可下载的视频。\n请先打开视频并让它开始播放；静态图集请复制作品链接到管理页；直播和实况图暂不支持。';
+  var NOT_FOUND = '没有找到可下载的视频。\n请先打开视频并让它开始播放；静态图集请复制作品链接到管理页；实况图和动态封面请复制作品链接到管理页；直播暂不支持。';
   var CDN = /douyinvod|zjcdn|bytecdn|bytevcloud/;
   function httpSources(v) {
     var list = [v.currentSrc].concat([].map.call(v.querySelectorAll('source'), function (s) { return s.src; }));

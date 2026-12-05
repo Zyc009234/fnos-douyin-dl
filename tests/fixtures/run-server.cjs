@@ -14,4 +14,8 @@ resolve.resolveAweme = async (id, options = {}) => {
   return detail ? require('../../app/server/media').parseAwemeDetail(detail, id)
     : { id, url: process.env.TEST_MEDIA_URL, title: '回归测试视频', author: '测试作者' };
 };
+if (process.env.TEST_GIF_ORIGIN) {
+  const native = global.fetch;
+  global.fetch = (url, options) => native(String(url).replace('https://p3.douyinpic.com', process.env.TEST_GIF_ORIGIN), options);
+}
 require('../../app/server/server');

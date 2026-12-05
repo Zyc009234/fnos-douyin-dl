@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const dns = require('dns');
 const os = require('os');
+const { gifInfo } = require('./gif');
 const { findAwemeId, resolveAweme, findChromium } = require('./resolve');
 const { inspectChromium } = require('./browser');
 const { createAccess } = require('./access');
@@ -119,7 +120,7 @@ function isAllowedMediaUrl(u) {
 function findExisting(id) {
   return id && tasks.find((t) => {
     if (t.awemeId !== id || t.status === 'error') return false;
-    if (t.type !== 'album' || t.status !== 'done') return true;
+    if ((!t.group && t.type !== 'album') || t.status !== 'done') return true;
     // A deleted/incomplete album (or a newly selected output location) can be
     // downloaded again; active jobs and intact albums are still deduplicated.
     return typeof t.outputDir === 'string' && path.resolve(t.outputDir) === path.resolve(saveDir) && Array.isArray(t.files) && t.files.length === t.itemCount && t.files.every(name => {
@@ -180,20 +181,7 @@ async function shareTask(text, useCookie = true) {
   saveHistory();
   try {
     const info = await resolveWithCookie(id, useCookie);
-    task.title = sanitize(info.title) || (info.type === 'album' ? '抖音图集' : '抖音视频');
-    task.author = sanitize(info.author);
-    task.type = info.type || 'video';
-    if (task.type === 'album') {
-      // Validate the full group before starting so missing entries never turn
-      // into a shorter, apparently successful album.
-      if (!Array.isArray(info.images) || !info.images.length) throw new Error('图集没有可下载图片');
-      task.images = info.images.map((image, i) => {
-        const urls = httpUrls(image.urls);
-        if (!urls.length) throw new Error(`图集第 ${i + 1} 张没有可用图片地址`);
-        return { urls };
-      });
-      task.itemCount = task.images.length;
-    } else { task.videoUrl = info.url; task.videoCandidates = info.candidates; task.downloadUA = info.downloadUA; }
+    applyInfo(task, info);
     task.status = 'queued';
     saveHistory();
     pump();
@@ -205,6 +193,29 @@ async function shareTask(text, useCookie = true) {
     saveHistory();
     throw e;
   }
+}
+
+function applyInfo(task, info) {
+  task.title = sanitize(info.title) || '抖音作品';
+  task.author = sanitize(info.author);
+  task.type = info.type || 'video';
+  task.group = !!info.assets?.length;
+  task.assets = info.assets;
+  task.downloadUA = info.downloadUA;
+  task.images = info.images;
+  task.videoUrl = info.url;
+  task.videoCandidates = info.candidates;
+  task.itemCount = task.group ? info.assets.length : 1;
+}
+
+function addGif(value) {
+  const info = gifInfo(value);
+  const existing = tasks.find(t => t.sourceKey === info.sourceKey && t.status !== 'error' &&
+    (t.status !== 'done' || (t.outputDir === saveDir && t.files?.length === t.itemCount && t.files.every(n => { const f=safeSavedFile(saveDir,n); return f && fs.existsSync(f); }))));
+  if (existing) return { task: existing, duplicate: true };
+  const task = newTask('', 'queued');
+  applyInfo(task, info); task.sourceKey = info.sourceKey;
+  saveHistory(); pump(); return { task, duplicate: false };
 }
 
 // 供已鉴权的外部客户端配置 POST 入口（访问密钥只能放 Authorization Header）
@@ -261,6 +272,7 @@ function pump() {
       .finally(() => {
         delete next.videoUrl; // 带签名的临时地址，完成后无需保留
         delete next.images;
+        delete next.assets;
         delete next.videoCandidates;
         delete next.downloadUA;
         running--;
@@ -279,21 +291,20 @@ async function download(task) {
     throw new Error('保存位置 ' + saveDir + ' 不可用：' + e.message);
   }
   const base = sanitize([task.author, task.title, task.awemeId].filter(Boolean).join('_')) || task.tid;
-  if (task.type === 'album') {
-    task.outputDir = dir;
-    return downloadAlbum(task, dir, base, saveHistory);
-  }
-  try { return await downloadVideo(task, dir, base); }
+  task.outputDir = dir;
+  const run = () => task.group ? downloadAlbum(task, dir, base, saveHistory) : downloadVideo(task, dir, base);
+  try { return await run(); }
   catch (e) {
     if (e.code !== 'MEDIA_URL_EXPIRED' || !task.awemeId || task.refreshed) throw e;
-    // One new signed-address lookup only. A CDN 403 alone is not proof that a
-    // login Cookie expired. Never silently discard an invalid saved Cookie.
+    // Refresh the full paired/group resource set, never keep a half live photo
+    // or silently drop the dynamic cover when signed addresses expire.
     task.refreshed = true;
     const info = await resolveWithCookie(task.awemeId, task.useCookie !== false);
-    if (info.type === 'album') throw new Error('作品类型已变化，请重新提交');
-    task.videoCandidates = info.candidates; task.videoUrl = info.url; task.downloadUA = info.downloadUA;
-    task.qualityNotice = '视频地址已刷新一次';
-    return downloadVideo(task, dir, base);
+    if (info.type !== task.type || !!info.assets?.length !== task.group) throw new Error('作品类型已变化，请重新提交');
+    applyInfo(task, info);
+    task.received = 0; task.total = 0; task.completed = 0;
+    task.qualityNotice = '媒体地址已刷新一次';
+    return run();
   }
 }
 
@@ -374,7 +385,7 @@ function serveMedia(req, res, file) {
 }
 
 function publicTask(t) {
-  const { videoUrl, videoCandidates, downloadUA, images, outputDir, ...rest } = t;
+  const { videoUrl, videoCandidates, downloadUA, images, assets, outputDir, ...rest } = t;
   return rest;
 }
 
@@ -437,6 +448,14 @@ const server = http.createServer(async (req, res) => {
         'Content-Disposition': 'attachment; filename="Save-to-NAS.shortcut"; filename*=UTF-8\'\'%E5%AD%98%E5%88%B0NAS.shortcut',
         'X-Content-Type-Options': 'nosniff',
       });
+    }
+    if (req.method === 'POST' && p === '/api/gif') {
+      if (url.search) return sendJson(res, 400, { error: '表情资源地址请放在请求体中' });
+      try {
+        const input = JSON.parse(await readBody(req));
+        const {task, duplicate} = addGif(input.url);
+        return sendJson(res, 200, {ok:true, duplicate, task:publicTask(task)});
+      } catch (e) { return sendJson(res, 400, {error:'GIF 表情提交失败：' + (e instanceof SyntaxError ? '请求格式无效' : e.message)}); }
     }
     if (req.method === 'POST' && p === '/api/download') {
       const info = JSON.parse((await readBody(req)) || '{}');

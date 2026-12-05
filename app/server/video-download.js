@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const { Readable } = require('stream');
 const { pipeline } = require('stream/promises');
+const { inspectMp4 } = require('./image-inspect');
 
 async function downloadVideo(task, dir, base) {
   const candidates = task.videoCandidates?.length ? task.videoCandidates : [{ urls: [task.videoUrl], quality: { label: '默认清晰度（尺寸未知）', width: 0, height: 0, bitRate: 0 } }];
@@ -27,6 +28,7 @@ async function downloadVideo(task, dir, base) {
         body.on('data', b => { task.received += b.length; });
         await pipeline(body, fs.createWriteStream(tmp, { flags: 'wx' }));
         if (!task.received) throw new Error('视频内容为空');
+        if (task.requireMp4) inspectMp4(tmp);
         let final = path.join(dir, base + '.mp4');
         for (let n = 2; fs.existsSync(final); n++) final = path.join(dir, `${base} (${n}).mp4`);
         fs.renameSync(tmp, final);

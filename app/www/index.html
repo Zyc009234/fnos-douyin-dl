@@ -12,7 +12,7 @@
     <img src="static/icon.png" alt="" width="40" height="40">
     <div>
       <h1>抖音下载</h1>
-      <div class="muted">复制抖音分享链接，粘贴到这里，下载到 NAS。无需安装浏览器书签或插件。</div>
+      <div class="muted">复制抖音作品链接，粘贴到这里，下载到 NAS。无需安装浏览器书签或插件。</div>
     </div>
   </header>
 
@@ -33,6 +33,15 @@
     </div>
     <p><label><input type="checkbox" id="useCookie" checked> 使用已导入的抖音 Cookie（取消则匿名解析）</label></p>
     <p class="muted">保存位置：<code class="saveDir">…</code></p>
+  </section>
+
+  <section class="panel" id="gifPanel">
+    <h2>GIF 表情下载</h2>
+    <p>GIF 表情与实况图、视频动态封面分别识别。在抖音网页版对自己的表情选择「复制图片地址」，粘贴原始资源地址；不需要安装新插件。此入口不批量读取私信或收藏表情。</p>
+    <label for="gifUrl">抖音 GIF 表情资源地址（HTTPS 图片 CDN）</label>
+    <input id="gifUrl" type="url" autocomplete="off" spellcheck="false" placeholder="粘贴表情的原始图片地址，不要粘贴 Cookie">
+    <p><button class="btn" id="gifDownload">下载 GIF 表情</button></p>
+    <p class="muted" id="gifMsg" role="status" aria-live="polite">按文件实际内容验证 GIF；其他格式会明确报错，不会改后缀伪装成 GIF。</p>
   </section>
 
   <section class="panel" id="cookiePanel" aria-labelledby="cookieHeading">
@@ -100,7 +109,7 @@
 
   <section class="panel">
     <div class="panel-head">
-      <h2>已下载的视频和图集</h2>
+      <h2>已下载的视频、图集与动图</h2>
       <button class="btn ghost small" id="refreshFiles">刷新</button>
     </div>
     <ul class="list" id="files"><li class="empty">还没有下载内容</li></ul>
@@ -114,7 +123,7 @@
       <button class="btn ghost" id="resetDirBtn">恢复默认</button>
     </div>
     <p class="muted" id="saveDirMsg"></p>
-    <p class="muted">如果应用还没有这个文件夹的权限，会跳到飞牛的授权页面确认（需要管理员）。修改只影响之后的下载，已下载的视频和图集还留在原来的位置。</p>
+    <p class="muted">如果应用还没有这个文件夹的权限，会跳到飞牛的授权页面确认（需要管理员）。修改只影响之后的下载，已下载的视频、图集与动图还留在原来的位置。</p>
     <details>
       <summary>手动填写路径</summary>
       <div class="share-row">
@@ -130,15 +139,18 @@
 <dialog id="gallery" aria-labelledby="galleryTitle">
   <h2 id="galleryTitle">图片预览</h2>
   <img id="galleryImage" alt="">
-  <p id="galleryError" class="msg-err" role="status" hidden>图片加载失败，文件可能已被删除，请刷新列表。</p>
+  <video id="galleryVideo" controls playsinline preload="metadata" hidden></video>
+  <p id="galleryRole" class="muted"></p>
+  <button class="btn ghost" id="galleryPair" hidden>播放配对短视频</button>
+  <p id="galleryError" class="msg-err" role="status" hidden>资源加载失败或浏览器不支持该格式，请下载原文件查看；文件可能已被删除。</p>
   <div class="gallery-controls">
     <button class="btn ghost" id="prevImage" aria-label="上一张">上一张</button>
     <span id="galleryPosition" aria-live="polite"></span>
     <button class="btn ghost" id="nextImage" aria-label="下一张">下一张</button>
   </div>
   <div class="gallery-controls">
-    <a class="btn ghost" id="downloadImage" download>下载当前图片</a>
-    <form method="dialog"><button class="btn">关闭图片预览</button></form>
+    <a class="btn ghost" id="downloadImage" download>下载当前资源</a>
+    <form method="dialog"><button class="btn">关闭媒体预览</button></form>
   </div>
 </dialog>
 
@@ -263,17 +275,17 @@ async function loadTasks() {
     const ul = $('#tasks');
     if (!data.tasks.length) { ul.innerHTML = '<li class="empty">还没有任务</li>'; return; }
     ul.innerHTML = data.tasks.map((t) => {
-      const album = t.type === 'album';
-      const count = album ? `${t.completed || 0}/${t.itemCount || 0} 张 · ` : '';
+      const album = t.group || t.type === 'album';
+      const count = album ? `${t.completed || 0}/${t.itemCount || 0} 个文件 · ` : '';
       const pct = t.total ? Math.floor(t.received / t.total * 100) : 0;
       const sub = t.status === 'downloading'
         ? (album ? count + fmtSize(t.received) : t.total ? `${pct}% · ${fmtSize(t.received)} / ${fmtSize(t.total)}` : fmtSize(t.received))
-        : t.status === 'error' ? esc(t.error) : t.status === 'done' ? (album ? `${t.files?.length || 0} 张图片 · ${esc(t.albumDir)}` : esc(t.file)) : '';
+        : t.status === 'error' ? esc(t.error) : t.status === 'done' ? (album ? `${t.files?.length || 0} 个文件 · ${esc(t.albumDir)}` : esc(t.file)) : '';
       return `<li>
         <div class="main">
-          <div class="title">${album ? '[静态图集] ' : ''}${esc(t.title)}</div>
+          <div class="title">${album ? '[' + esc(mediaLabel(t)) + '] ' : ''}${esc(t.title)}</div>
           <div class="muted">${t.author ? '@' + esc(t.author) + ' · ' : ''}${fmtTime(t.createdAt)}${sub ? ' · ' + sub : ''}</div>
-          ${!album && t.selectedQuality ? `<div class="muted">已保存档位：${esc(t.selectedQuality.label)}${t.selectedQuality.bitRate ? ' · ' + (t.selectedQuality.bitRate / 1000000).toFixed(2) + ' Mbps' : ''}</div>` : ''}
+          ${t.selectedQuality ? `<div class="muted">已保存档位：${esc(t.selectedQuality.label)}${t.selectedQuality.bitRate ? ' · ' + (t.selectedQuality.bitRate / 1000000).toFixed(2) + ' Mbps' : ''}</div>` : ''}
           ${t.qualityNotice ? `<div class="msg-err">${esc(t.qualityNotice)}</div>` : ''}
           ${t.status === 'downloading' ? `<div class="bar"><i style="width:${album ? Math.floor((t.completed || 0) / t.itemCount * 100) : pct}%"></i></div>` : ''}
         </div>
@@ -296,28 +308,53 @@ async function loadFiles() {
   ul.innerHTML = data.files.map((f, index) => {
     const album = f.type === 'album', image = f.type === 'image';
     const href = mediaHref(f.name);
-    const preview = album ? mediaHref(f.files[0].name) : image ? href : '';
+    const firstImage = album && f.files.find(file => file.type === 'image');
+    const preview = firstImage ? mediaHref(firstImage.name) : image ? href : '';
+    const label = album ? mediaLabel(f) : f.role === 'gif' ? 'GIF 表情' : image ? '图片' : '视频';
     return `<li>
       ${preview ? `<button class="thumbnail" data-gallery="${index}" aria-label="查看${album ? '图集' : '图片'}：${esc(f.name)}"><img src="${esc(preview)}" alt="${album ? '图集首图' : '图片缩略图'}" loading="lazy"></button>` : ''}
       <div class="main">
         <div class="title">${esc(f.name)}</div>
-        <div class="muted">${album ? f.count + ' 张 · ' : ''}${fmtSize(f.size)} · ${fmtTime(f.mtime)}</div>
+        <div class="muted">${album ? esc(label) + ' · ' + f.count + ' 个文件 · ' : ''}${f.incomplete ? '资源缺失，可重新提交下载 · ' : ''}${fmtSize(f.size)} · ${fmtTime(f.mtime)}</div>
       </div>
       <div class="actions">
-        ${album || image ? `<button class="btn ghost small" data-gallery="${index}">${album ? '查看图集' : '查看图片'}</button>` : `<button class="btn ghost small" data-play="${esc(href)}">播放</button>`}
+        ${album || image ? `<button class="btn ghost small" data-gallery="${index}">${album ? '查看' + esc(label) : '查看图片'}</button>` : `<button class="btn ghost small" data-play="${esc(href)}">播放</button>`}
         ${album ? '' : `<a class="btn ghost small" href="${esc(href)}" download="${esc(f.name)}">下载</a>`}
-        ${album ? `<button class="btn ghost small danger" data-delete-album="${esc(f.name)}">删除图集</button>` : `<button class="btn ghost small danger" data-del="${esc(href)}">删除</button>`}
+        ${album ? `<button class="btn ghost small danger" data-delete-album="${esc(f.name)}">删除媒体组</button>` : `<button class="btn ghost small danger" data-del="${esc(href)}">删除</button>`}
       </div>
     </li>`;
   }).join('');
 }
 
+const ROLE_LABELS = { image: '静态图片', live_image: '实况图片', live_video: '实况配对短视频', video: '视频', dynamic_cover: '动态封面（原始资源）', gif: 'GIF 表情', animation: '动态图（非实况图）' };
+function mediaLabel(entry) {
+  const type = entry.mediaType || entry.type;
+  if (type === 'live_album') return '实况图集';
+  if (type === 'gif') return 'GIF 表情';
+  if (type === 'video' && (entry.group || entry.mediaKinds?.includes('dynamic_cover'))) return '视频与动态封面';
+  return entry.mediaKinds?.includes('gif') ? '图集与 GIF 表情' : entry.mediaKinds?.includes('animation') ? '动态图集' : '图集';
+}
 let galleryFiles = [], galleryIndex = 0;
 function renderImage() {
-  const f = galleryFiles[galleryIndex];
+  const f = galleryFiles[galleryIndex], video = f.type === 'video' || /\.mp4$/i.test(f.name);
+  const player = $('#galleryVideo');
+  player.pause(); player.removeAttribute('src'); player.load();
+  $('#galleryImage').removeAttribute('src');
+  $('#galleryImage').hidden = video; player.hidden = !video;
   $('#galleryError').hidden = true;
-  $('#galleryImage').alt = `第 ${galleryIndex + 1} 张：${f.name.split('/').pop()}`;
-  $('#galleryImage').src = mediaHref(f.name);
+  if (video) player.src = mediaHref(f.name);
+  else { $('#galleryImage').alt = f.name.split('/').pop(); $('#galleryImage').src = mediaHref(f.name); }
+  $('#galleryRole').textContent = (ROLE_LABELS[f.role] || (video ? '视频' : '图片')) + (f.pair ? ' · 序号 ' + f.pair : '');
+  const pairedRole = f.role === 'live_image' ? 'live_video' : f.role === 'live_video' ? 'live_image' : null;
+  const pairIndex = pairedRole ? galleryFiles.findIndex(other => other.pair === f.pair && other.role === pairedRole) : -1;
+  $('#galleryPair').hidden = pairIndex < 0;
+  $('#galleryPair').textContent = video ? '查看配对图片' : '播放配对短视频';
+  $('#galleryPair').onclick = () => {
+    if (pairIndex < 0) return;
+    galleryIndex = pairIndex; renderImage();
+    if (galleryFiles[galleryIndex].role === 'live_video') player.play().catch(() => { $('#galleryRole').textContent += ' · 请点击视频播放键'; });
+  };
+  if (pairedRole && pairIndex < 0) $('#galleryRole').textContent += ' · 配对资源缺失，可重新提交下载';
   $('#galleryPosition').textContent = `${galleryIndex + 1} / ${galleryFiles.length}`;
   $('#prevImage').disabled = galleryIndex === 0;
   $('#nextImage').disabled = galleryIndex === galleryFiles.length - 1;
@@ -339,12 +376,13 @@ function moveImage(step) {
 }
 $('#prevImage').onclick = () => moveImage(-1);
 $('#nextImage').onclick = () => moveImage(1);
+$('#galleryVideo').onerror = () => { if (!$('#galleryVideo').hidden) $('#galleryError').hidden = false; };
 $('#galleryImage').onerror = () => { $('#galleryError').hidden = false; };
 $('#galleryImage').onload = () => { $('#galleryError').hidden = true; };
 $('#gallery').addEventListener('keydown', e => {
   if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); moveImage(e.key === 'ArrowLeft' ? -1 : 1); }
 });
-$('#gallery').addEventListener('close', () => { $('#galleryImage').removeAttribute('src'); galleryFiles = []; });
+$('#gallery').addEventListener('close', () => { $('#galleryImage').removeAttribute('src'); const video = $('#galleryVideo'); video.pause(); video.removeAttribute('src'); video.load(); galleryFiles = []; });
 $('#files').addEventListener('click', async (e) => {
   const action = e.target.closest('[data-play],[data-gallery],[data-del],[data-delete-album]');
   if (!action) return;
@@ -355,7 +393,7 @@ $('#files').addEventListener('click', async (e) => {
     dlg.showModal();
   }
   if (gallery != null) openGallery(savedEntries[Number(gallery)]);
-  if ((del || deleteAlbum) && confirm(deleteAlbum ? '确定删除这个图集中的全部图片？' : '确定删除这个文件？')) {
+  if ((del || deleteAlbum) && confirm(deleteAlbum ? '确定删除这组已下载的图片、配对视频和动态封面？' : '确定删除这个文件？')) {
     try {
       const res = await apiFetch(deleteAlbum ? 'api/albums/' + encodeURIComponent(deleteAlbum) : del, { method: 'DELETE' });
       const result = await res.json();
@@ -454,6 +492,19 @@ $('#resetDirBtn').onclick = () => saveSettings('', false);
 $('#saveDirBtn').onclick = () => saveSettings($('#saveDirInput').value.trim(), true);
 $('#saveDirInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#saveDirBtn').click(); });
 
+$('#gifDownload').onclick = async () => {
+  const input = $('#gifUrl'), url = input.value.trim(), button = $('#gifDownload');
+  if (!url) { input.focus(); return; }
+  input.value = ''; button.disabled = true;
+  try {
+    const response = await apiFetch('api/gif', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || '提交失败');
+    $('#gifMsg').textContent = data.duplicate ? '这个表情已在下载列表中' : '已提交，按原始 GIF 文件验证并保存；请查看任务结果';
+    loadTasks();
+  } catch (e) { $('#gifMsg').textContent = e.message || '提交失败'; }
+  finally { button.disabled = false; }
+};
 const cookieStates = { none: '未导入，使用匿名解析', unverified: '已导入，登录态尚未验证', used_unverified: '已用于解析（不代表登录态一直有效）', expired: '已过期，请重新登录并替换', needs_login: '抖音要求重新登录，请替换', unreadable: '保存文件无法解密，请重新导入' };
 async function loadCookie() {
   const response = await apiFetch('api/cookie');

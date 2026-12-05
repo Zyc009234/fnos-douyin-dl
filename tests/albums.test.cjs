@@ -111,12 +111,12 @@ test('HTML disguised as an image is refused and a failed album can be resubmitte
   valid = true; assert.equal((await submit(base)).body.duplicate, false); assert.equal((await task(base)).status, 'done');
 });
 
-test('animation is not silently replaced by a static poster from another URL', async t => {
+test('malformed GIF cannot be silently replaced by a static poster from another URL', async t => {
   const source = await cdn(t, (req, res) => { res.writeHead(200, { 'Content-Type': req.url === '/gif' ? 'image/gif' : 'image/png' }); res.end(req.url === '/gif' ? 'GIF89a' : images.png); });
   const { base, dir } = await startServer(t, { detail: detail([[source.base + '/gif', source.base + '/poster']]) });
   await submit(base); const failed = await task(base);
   assert.equal(failed.status, 'error'); assert.match(failed.error, /GIF/);
-  assert.deepEqual(source.requests, ['/gif']); assert.deepEqual(fs.readdirSync(path.join(dir, 'videos')), []);
+  assert.deepEqual(source.requests, ['/gif', '/poster']); assert.deepEqual(fs.readdirSync(path.join(dir, 'videos')), []);
 });
 
 test('preexisting directory is not overwritten; delete album keeps unrelated files and allows redownload', async t => {
@@ -129,7 +129,7 @@ test('preexisting directory is not overwritten; delete album keeps unrelated fil
   const album = path.join(dir, 'videos', done.albumDir); fs.writeFileSync(path.join(album, 'my-notes.txt'), 'do not delete');
   const del = await fetch(base + '/api/albums/' + encodeURIComponent(done.albumDir), { method: 'DELETE' });
   assert.equal(del.status, 200); assert.match((await del.json()).message, /保留/);
-  assert.deepEqual(fs.readdirSync(album), ['my-notes.txt']);
+  assert.deepEqual(fs.readdirSync(album).filter(n=>!n.startsWith('.')), ['my-notes.txt']);
   assert.equal((await submit(base)).body.duplicate, false); assert.equal((await task(base)).status, 'done');
 });
 

@@ -8,6 +8,7 @@ const vm = require('node:vm');
 const { parseAwemeDetail, imageExtension } = require('../app/server/media');
 const { findAwemeId } = require('../app/server/resolve');
 const images = require('./fixtures/images.cjs');
+const animated = require('./fixtures/animated.cjs');
 const id = '7123456789012345678';
 const photo = urls => ({ url_list: urls });
 
@@ -24,8 +25,9 @@ test('detail parser rejects a missing image URL instead of silently returning fe
   assert.throws(() => parseAwemeDetail({ images: {} }, id), /格式异常/);
 });
 
-test('live or mixed albums are explicitly refused; empty video metadata is not mistaken for a live photo', () => {
-  assert.throws(() => parseAwemeDetail({ images: [photo(['https://p.example/1']), { ...photo(['https://p.example/2']), video: { play_addr: { url_list: ['https://v.example/2'] } } }] }, id), /实况/);
+test('live or mixed albums keep both resources; empty video metadata is not mistaken for a live photo', () => {
+  const info = parseAwemeDetail({ images: [photo(['https://p.example/1']), { ...photo(['https://p.example/2']), video: { play_addr: { url_list: ['https://v.example/2'] } } }] }, id);
+  assert.equal(info.type, 'live_album'); assert.deepEqual(info.assets.map(a=>a.role), ['image','live_image','live_video']);
   assert.equal(parseAwemeDetail({ images: [{ ...photo(['https://p.example/1']), video: {} }] }, id).type, 'album');
 });
 
@@ -52,14 +54,10 @@ test('animated and malformed image bodies are rejected before an album is publis
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dydl-static-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, 'image');
-  const actl = Buffer.alloc(20); actl.writeUInt32BE(8); actl.write('acTL', 4);
-  const apng = Buffer.concat([images.png.subarray(0, 33), actl, images.png.subarray(33)]);
-  const vp8x = Buffer.alloc(18); vp8x.write('VP8X'); vp8x.writeUInt32LE(10, 4); vp8x[8] = 2;
-  const animated = Buffer.concat([images.webp.subarray(0, 12), vp8x, images.webp.subarray(12)]); animated.writeUInt32LE(animated.length - 8, 4);
-  for (const data of [Buffer.from('GIF89a'), apng, animated]) {
+  for (const data of [animated.gif, animated.apng, animated.webp]) {
     fs.writeFileSync(file, data); assert.throws(() => imageExtension(file), e => e.code === 'UNSUPPORTED_IMAGE');
   }
-  for (const data of [Buffer.from('<html>expired</html>'), images.png.subarray(0, 38), images.webp.subarray(0, 20), images.jpg.subarray(0, 20), Buffer.alloc(0)]) {
+  for (const data of [Buffer.from('<html>expired</html>'), images.png.subarray(0, 38), images.webp.subarray(0, 20), images.jpg.subarray(0, 20), Buffer.from('GIF89a'), Buffer.alloc(0)]) {
     fs.writeFileSync(file, data); assert.throws(() => imageExtension(file));
   }
 });
