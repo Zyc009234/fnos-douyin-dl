@@ -9,6 +9,7 @@ const os = require('os');
 const path = require('path');
 const { findChromium } = require('./browser');
 const { parseAwemeDetail } = require('./media');
+const { parseCookies, fail } = require('./cookie-store');
 
 const TIMEOUT_MS = 30000;
 const MOBILE_UA =
@@ -68,19 +69,40 @@ async function findAwemeId(text) {
 
 // 同一时间只开一个浏览器，避免占用过多内存
 let chain = Promise.resolve();
-function resolveAweme(awemeId) {
-  const job = chain.then(() => runBrowser(awemeId));
+function resolveAweme(awemeId, options = {}) {
+  const job = chain.then(() => runBrowser(awemeId, options));
   chain = job.catch(() => {});
   return job;
 }
 
-function runBrowser(awemeId) {
+// Validation and injection happen before the first Douyin navigation. Cookie
+// values are never used in URLs, Chromium flags, console output or CDN headers.
+async function configureBrowser(send, cookies, ua, meta, awemeId) {
+  await send('Network.enable');
+  await send('Emulation.setUserAgentOverride', { userAgent: ua, acceptLanguage: 'zh-CN,zh', platform: 'Win32', userAgentMetadata: meta });
+  await send('Page.addScriptToEvaluateOnNewDocument', {
+    source: "Object.defineProperty(navigator,'webdriver',{get:()=>undefined});window.chrome=window.chrome||{runtime:{}};",
+  });
+  if (cookies.length) await send('Network.setCookies', { cookies: parseCookies(JSON.stringify(cookies)) });
+  await send('Page.navigate', { url: 'https://www.douyin.com/video/' + awemeId });
+}
+
+function detailResult(j, id, status = 200) {
+  if (status === 401) throw fail('LOGIN_REQUIRED', '抖音要求重新登录，请更新 Cookie 后重试');
+  if (status === 403 || /captcha|verify|验证码|风控/i.test(String(j.filter_detail?.detail_msg || j.status_msg || ''))) throw fail('DOUYIN_BLOCKED', '抖音风控或验证拦截，请在抖音完成验证后稍后重试；不能据此判断 Cookie 已过期');
+  if (j.aweme_detail) return parseAwemeDetail(j.aweme_detail, id);
+  if (/登录|log.?in|session.*expir|cookie.*expir/i.test(String(j.filter_detail?.detail_msg || j.status_msg || ''))) throw fail('LOGIN_REQUIRED', '抖音要求重新登录，请更新 Cookie 后重试');
+  throw fail('DETAIL_UNAVAILABLE', '未获得作品详情，可能是作品不可见或接口限制，请稍后重试');
+}
+
+function runBrowser(awemeId, { cookies = [] } = {}) {
   const bin = findChromium();
   if (!bin) {
     return Promise.reject(new Error('Chromium 运行环境未就绪，无法解析分享链接。请在管理页查看「下载环境」并重新检测；也可使用电脑书签方式。'));
   }
   const { ua, meta } = getBrowserInfo(bin);
   const dir = fs.mkdtempSync(path.join(process.env.TRIM_PKGTMP || os.tmpdir(), 'dydl-cr-'));
+  fs.chmodSync(dir, 0o700);
   const proc = spawn(bin, [
     '--headless=new', '--no-sandbox', '--disable-gpu', '--mute-audio', '--no-first-run',
     '--disable-blink-features=AutomationControlled', '--disable-dev-shm-usage',
@@ -130,44 +152,41 @@ function runBrowser(awemeId) {
       ws = new WebSocket(page.webSocketDebuggerUrl);
       let seq = 0;
       const pending = {};
-      const send = (method, params = {}) => new Promise((res) => {
+      const send = (method, params = {}) => new Promise((resolve, reject) => {
         const id = ++seq;
-        pending[id] = res;
+        pending[id] = { resolve, reject };
         ws.send(JSON.stringify({ id, method, params }));
       });
-      const detailReqs = new Set();
-      let filterMsg = '';
+      const detailReqs = new Map();
       ws.onmessage = async (m) => {
-        const d = JSON.parse(m.data);
-        if (d.id && pending[d.id]) return pending[d.id](d.result || {});
-        if (d.method === 'Network.responseReceived' && /\/aweme\/v1\/web\/aweme\/detail\//.test(d.params.response.url)) {
-          detailReqs.add(d.params.requestId);
+        let d;
+        try { d = JSON.parse(m.data); } catch (e) { return finish(new Error('Chromium 返回无效响应')); }
+        if (d.id && pending[d.id]) {
+          const wait = pending[d.id]; delete pending[d.id];
+          // CDP errors may echo submitted Cookie parameters. Never expose them.
+          if (d.error) wait.reject(new Error('Chromium 操作失败，无法安全注入或解析 Cookie，请检查浏览器版本'));
+          else wait.resolve(d.result || {});
+          return;
+        }
+        if (d.method === 'Network.responseReceived' && /^https:\/\/(www\.)?douyin\.com\/aweme\/v1\/web\/aweme\/detail\//.test(d.params.response.url)) {
+          detailReqs.set(d.params.requestId, d.params.response.status);
+          if (d.params.response.status === 403) return finish(fail('DOUYIN_BLOCKED', '抖音验证或风控拦截，请稍后重试；不能据此判断 Cookie 过期'));
+          if (d.params.response.status === 401) return finish(fail('LOGIN_REQUIRED', '抖音要求重新登录，请更新 Cookie 后重试'));
         }
         if (d.method === 'Network.loadingFinished' && detailReqs.has(d.params.requestId)) {
-          const body = (await send('Network.getResponseBody', { requestId: d.params.requestId })).body || '';
-          let j;
-          try { j = JSON.parse(body); } catch (e) { return; }
-          const a = j.aweme_detail;
-          if (!a) {
-            // 作品不可见时页面会重试几次，记下原因，超时前没有拿到就报这个原因
-            if (j.filter_detail && j.filter_detail.detail_msg) {
-              filterMsg = j.filter_detail.detail_msg;
-              setTimeout(() => finish(new Error(filterMsg)), 3000);
-            }
-            return;
-          }
-          try { finish(null, parseAwemeDetail(a, awemeId)); } catch (e) { finish(e); }
+          try {
+            const response = await send('Network.getResponseBody', { requestId: d.params.requestId });
+            const text = response.base64Encoded ? Buffer.from(response.body || '', 'base64').toString('utf8') : response.body || '';
+            let j;
+            try { j = JSON.parse(text); } catch (e) { return; }
+            finish(null, { ...detailResult(j, awemeId, detailReqs.get(d.params.requestId)), downloadUA: ua });
+          } catch (e) { finish(e); }
         }
       };
       await new Promise((r, j) => { ws.onopen = r; ws.onerror = () => j(new Error('连接 Chromium 失败')); });
-      await send('Network.enable');
-      await send('Emulation.setUserAgentOverride', { userAgent: ua, acceptLanguage: 'zh-CN,zh', platform: 'Win32', userAgentMetadata: meta });
-      await send('Page.addScriptToEvaluateOnNewDocument', {
-        source: "Object.defineProperty(navigator,'webdriver',{get:()=>undefined});window.chrome=window.chrome||{runtime:{}};",
-      });
-      await send('Page.navigate', { url: 'https://www.douyin.com/video/' + awemeId });
+      await configureBrowser(send, cookies, ua, meta, awemeId);
     })().catch((e) => finish(e));
   });
 }
 
-module.exports = { findAwemeId, resolveAweme, findChromium };
+module.exports = { findAwemeId, resolveAweme, findChromium, configureBrowser, detailResult };

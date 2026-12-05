@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const { spawnSync } = require('node:child_process');
-const { startServer, root } = require('./helpers.cjs');
+const { fetch, startServer, root } = require('./helpers.cjs');
 
 test('environment check reports usable executable, platform and CPU architecture', async (t) => {
   const { base, bin } = await startServer(t);

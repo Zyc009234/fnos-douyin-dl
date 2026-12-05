@@ -5,7 +5,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
-const { startServer } = require('./helpers.cjs');
+const { fetch, startServer } = require('./helpers.cjs');
 const id = '7123456789012345678';
 
 async function mediaServer(t) {

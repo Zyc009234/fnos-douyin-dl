@@ -3,6 +3,19 @@
 const fs = require('fs');
 const IMAGE_MIME = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp' };
 const VIDEO_CDN = /douyinvod|zjcdn|bytecdn|bytevcloud/;
+const positive = v => Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : 0;
+
+function videoCandidates(video = {}) {
+  const tiers = (Array.isArray(video.bit_rate) ? video.bit_rate : []).map(t => ({ addr: t?.play_addr, bitRate: positive(t?.bit_rate) }));
+  tiers.push({ addr: video.play_addr, bitRate: 0, width: video.width, height: video.height });
+  const candidates = tiers.map(t => {
+    const urls = httpUrls(t.addr?.url_list).sort((a, b) => Number(VIDEO_CDN.test(b)) - Number(VIDEO_CDN.test(a)));
+    const width = positive(t.addr?.width || t.width), height = positive(t.addr?.height || t.height);
+    return { urls, quality: { width, height, bitRate: t.bitRate, label: width && height ? `${width}×${height}` : '默认清晰度（尺寸未知）' } };
+  }).filter(c => c.urls.length).sort((a, b) => (b.quality.width * b.quality.height - a.quality.width * a.quality.height) || b.quality.bitRate - a.quality.bitRate);
+  const seen = new Set();
+  return candidates.map(c => ({ ...c, urls: c.urls.filter(u => { if (seen.has(u)) return false; seen.add(u); return true; }) })).filter(c => c.urls.length);
+}
 
 function httpUrls(list) {
   return [...new Set((Array.isArray(list) ? list : []).filter(u => {
@@ -24,10 +37,10 @@ function parseAwemeDetail(detail, id) {
     return { ...common, type: 'album', images };
   }
   if (detail.aweme_type === 68) throw new Error('没有找到图集的静态图片，暂不支持此作品');
-  const urls = httpUrls(detail.video?.play_addr?.url_list);
-  const url = urls.find(u => VIDEO_CDN.test(u)) || urls[0];
+  const candidates = videoCandidates(detail.video);
+  const url = candidates[0]?.urls[0];
   if (!url) throw new Error('没有找到视频或静态图集地址，直播暂不支持');
-  return { ...common, type: 'video', url };
+  return { ...common, type: 'video', url, candidates };
 }
 
 function unsupported(message) {
@@ -85,4 +98,4 @@ function imageExtension(file) {
   } finally { fs.closeSync(fd); }
 }
 
-module.exports = { IMAGE_MIME, httpUrls, parseAwemeDetail, imageExtension, unsupported };
+module.exports = { IMAGE_MIME, httpUrls, parseAwemeDetail, imageExtension, unsupported, videoCandidates };

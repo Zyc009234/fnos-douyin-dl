@@ -31,7 +31,25 @@
       <button class="btn ghost small" id="checkBrowser">重新检测</button>
       <a href="#browserHelp" id="browserHelpLink">环境说明</a>
     </div>
+    <p><label><input type="checkbox" id="useCookie" checked> 使用已导入的抖音 Cookie（取消则匿名解析）</label></p>
     <p class="muted">保存位置：<code class="saveDir">…</code></p>
+  </section>
+
+  <section class="panel" id="cookiePanel" aria-labelledby="cookieHeading">
+    <h2 id="cookieHeading">抖音 Cookie 与清晰度</h2>
+    <p>解析会从接口提供的多档视频中优先选择分辨率最高、同分辨率码率最高的地址。Cookie 可能帮助取得登录后可用的档位，但不会提高原文件画质，也不能保证拿到上传原片。</p>
+    <p id="cookieState" role="status" aria-live="polite">登录后读取 Cookie 状态…</p>
+    <p class="muted" id="cookieTransport"></p>
+    <label for="cookieInput">粘贴抖音网页的 Cookie 请求头或 Cookie JSON 数组（最多 32KB，仅 douyin.com）</label>
+    <textarea id="cookieInput" rows="3" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="只在这里粘贴，不要放进分享链接、截图或聊天"></textarea>
+    <div class="chips">
+      <button class="btn" id="importCookie">导入 / 替换 Cookie</button>
+      <button class="btn ghost" id="deleteCookie">删除 Cookie</button>
+      <button class="btn ghost" id="checkCookie">检查本地状态</button>
+      <a class="btn ghost" href="https://www.douyin.com/" target="_blank" rel="noopener noreferrer">打开抖音重新登录</a>
+      <button class="btn ghost" id="logout">退出应用</button>
+    </div>
+    <p class="muted">在自己的浏览器登录抖音后，从开发者工具 Network 中复制 douyin.com 请求的 Cookie，或导出该域 Cookie JSON。重新登录后需再次导入；本地检查不代表抖音接受登录态。Cookie 加密保存在 NAS 应用私有目录（密钥也在本机），不会返回明文。请只导入自己的账号；所有持有应用访问密钥的人都能使用此登录态下载。</p>
   </section>
 
   <section class="panel" id="iphoneSetup" aria-labelledby="iphoneHeading">
@@ -48,7 +66,7 @@
       <li>打开下载的 <b>存到NAS.shortcut</b>（如显示文件预览，点「分享 → 快捷指令」），按提示添加；设置时粘贴刚复制的地址，只需一次。</li>
       <li>在抖音的系统分享菜单选 <b>存到NAS</b>；也可以复制链接后直接运行它，没有分享输入时会读取剪贴板。</li>
     </ol>
-    <p class="muted">运行后会打开 Safari 显示下载结果。使用局域网地址时，手机需和 NAS 在同一网络；使用飞牛远程入口时，Safari 需已登录该 NAS。首次使用请允许打开 NAS 页面。</p>
+    <p class="muted">运行后会打开 Safari 显示下载结果。使用局域网地址时，手机需和 NAS 在同一网络；使用飞牛远程入口时，Safari 需已登录该 NAS，并使用应用访问密钥登录本应用。会话到期会先显示应用登录页，登录后继续发送。首次使用请允许打开 NAS 页面。</p>
   </section>
 
   <section class="panel" id="optionalTools">
@@ -124,6 +142,7 @@
   </div>
 </dialog>
 
+<script src="static/access-client.js"></script>
 <script>
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -163,7 +182,7 @@ async function loadSetup() {
   const btn = $('#checkBrowser');
   btn.disabled = true;
   try {
-    const res = await fetch('api/setup');
+    const res = await apiFetch('api/setup');
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const data = await res.json();
     browserReady = data.browser.ready;
@@ -216,10 +235,10 @@ $('#shareBtn').onclick = async () => {
   msg.textContent = '正在解析，大约需要几秒…';
   setTimeout(loadTasks, 300);
   try {
-    const data = await (await fetch('api/share?json=1', {
+    const data = await (await apiFetch('api/share?json=1', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({ text, useCookie: $('#useCookie').checked }),
     })).json();
     msg.textContent = data.message;
     msg.className = data.ok ? 'msg-ok' : 'msg-err';
@@ -239,7 +258,7 @@ let lastDone = -1;
 
 async function loadTasks() {
   try {
-    const data = await (await fetch('api/tasks')).json();
+    const data = await (await apiFetch('api/tasks')).json();
     document.querySelectorAll('.saveDir').forEach((e) => { e.textContent = data.saveDir; });
     const ul = $('#tasks');
     if (!data.tasks.length) { ul.innerHTML = '<li class="empty">还没有任务</li>'; return; }
@@ -254,6 +273,8 @@ async function loadTasks() {
         <div class="main">
           <div class="title">${album ? '[静态图集] ' : ''}${esc(t.title)}</div>
           <div class="muted">${t.author ? '@' + esc(t.author) + ' · ' : ''}${fmtTime(t.createdAt)}${sub ? ' · ' + sub : ''}</div>
+          ${!album && t.selectedQuality ? `<div class="muted">已保存档位：${esc(t.selectedQuality.label)}${t.selectedQuality.bitRate ? ' · ' + (t.selectedQuality.bitRate / 1000000).toFixed(2) + ' Mbps' : ''}</div>` : ''}
+          ${t.qualityNotice ? `<div class="msg-err">${esc(t.qualityNotice)}</div>` : ''}
           ${t.status === 'downloading' ? `<div class="bar"><i style="width:${album ? Math.floor((t.completed || 0) / t.itemCount * 100) : pct}%"></i></div>` : ''}
         </div>
         <span class="tag ${t.status}">${STATUS[t.status] || t.status}</span>
@@ -267,7 +288,7 @@ async function loadTasks() {
 let savedEntries = [];
 const mediaHref = name => 'files/' + encodeURIComponent(name);
 async function loadFiles() {
-  const data = await (await fetch('api/files')).json();
+  const data = await (await apiFetch('api/files')).json();
   const ul = $('#files');
   if (data.error) { ul.innerHTML = `<li class="empty msg-err">${esc(data.error)}</li>`; return; }
   savedEntries = data.files;
@@ -336,7 +357,7 @@ $('#files').addEventListener('click', async (e) => {
   if (gallery != null) openGallery(savedEntries[Number(gallery)]);
   if ((del || deleteAlbum) && confirm(deleteAlbum ? '确定删除这个图集中的全部图片？' : '确定删除这个文件？')) {
     try {
-      const res = await fetch(deleteAlbum ? 'api/albums/' + encodeURIComponent(deleteAlbum) : del, { method: 'DELETE' });
+      const res = await apiFetch(deleteAlbum ? 'api/albums/' + encodeURIComponent(deleteAlbum) : del, { method: 'DELETE' });
       const result = await res.json();
       if (!res.ok) throw new Error(result.error || '删除失败');
       if (result.message?.includes('保留')) alert(result.message);
@@ -346,7 +367,7 @@ $('#files').addEventListener('click', async (e) => {
 });
 $('#player').addEventListener('close', () => { const v = $('#player video'); v.pause(); v.removeAttribute('src'); v.load(); });
 $('#refreshFiles').onclick = loadFiles;
-$('#clearTasks').onclick = async () => { await fetch('api/tasks/clear', { method: 'POST' }); loadTasks(); };
+$('#clearTasks').onclick = async () => { await apiFetch('api/tasks/clear', { method: 'POST' }); loadTasks(); };
 
 // 保存位置：借助飞牛的 App Auth 跳转页面（同 @trimjs/web-app 的 openAppAuth）选择文件夹。
 // 1. pick-file 只负责选文件夹（已授权的文件夹也能选）；
@@ -359,7 +380,7 @@ function renderSettings(s) {
   document.querySelectorAll('.saveDir').forEach((e) => { e.textContent = s.saveDir; });
 }
 async function loadSettings() {
-  try { renderSettings(await (await fetch('api/settings')).json()); } catch (e) {}
+  try { renderSettings(await (await apiFetch('api/settings')).json()); } catch (e) {}
 }
 function showDirMsg(ok, text) {
   const msg = $('#saveDirMsg');
@@ -382,7 +403,7 @@ function gotoAppAuth(route, params, pending) {
 async function saveSettings(dir, authorize) {
   showDirMsg(null, '正在检查文件夹…');
   try {
-    const res = await fetch('api/settings', {
+    const res = await apiFetch('api/settings', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ saveDir: dir }),
@@ -433,11 +454,36 @@ $('#resetDirBtn').onclick = () => saveSettings('', false);
 $('#saveDirBtn').onclick = () => saveSettings($('#saveDirInput').value.trim(), true);
 $('#saveDirInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#saveDirBtn').click(); });
 
-loadSetup();
-loadSettings();
-loadTasks();
-loadFiles();
-setInterval(loadTasks, 1500);
+const cookieStates = { none: '未导入，使用匿名解析', unverified: '已导入，登录态尚未验证', used_unverified: '已用于解析（不代表登录态一直有效）', expired: '已过期，请重新登录并替换', needs_login: '抖音要求重新登录，请替换', unreadable: '保存文件无法解密，请重新导入' };
+async function loadCookie() {
+  const response = await apiFetch('api/cookie');
+  const state = await response.json();
+  $('#cookieState').textContent = (cookieStates[state.state] || '状态未知') + (state.configured ? ` · ${state.count} 条 Cookie` : '') + (state.configured && !state.hasLoginCookie ? ' · 未识别到常见登录 Cookie，可能只有匿名信息' : '');
+  $('#cookieTransport').textContent = accessCookieTransport ? '当前入口允许管理 Cookie。' : '当前为明文网络入口，请从 NAS HTTPS 应用入口导入或删除 Cookie。';
+  $('#importCookie').disabled = $('#deleteCookie').disabled = !accessCookieTransport;
+}
+$('#importCookie').onclick = async () => {
+  const value = $('#cookieInput').value;
+  $('#cookieInput').value = '';
+  try {
+    const response = await apiFetch('api/cookie', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cookie: value }) });
+    const state = await response.json();
+    if (!response.ok) throw new Error(state.error);
+    await loadCookie();
+  } catch (e) { $('#cookieState').textContent = e.message || '导入失败'; }
+};
+$('#deleteCookie').onclick = async () => {
+  if (!confirm('删除 NAS 保存的抖音 Cookie？已在解析的任务仍可能使用旧登录态；如需撤销该登录，请在抖音退出设备。')) return;
+  const response = await apiFetch('api/cookie', { method: 'DELETE' });
+  if (response.ok) await loadCookie();
+  else $('#cookieState').textContent = (await response.json()).error;
+};
+$('#checkCookie').onclick = loadCookie;
+$('#logout').onclick = async () => { await apiFetch('api/auth/logout', { method: 'POST' }); location.reload(); };
+ensureAccess().then(() => {
+  loadSetup(); loadSettings(); loadTasks(); loadFiles(); loadCookie();
+  setInterval(loadTasks, 1500);
+});
 </script>
 </body>
 </html>

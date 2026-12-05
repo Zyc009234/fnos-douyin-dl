@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { startServer, root } = require('./helpers.cjs');
+const { fetch, startServer, root } = require('./helpers.cjs');
 const source = fs.readFileSync(path.join(root, 'tools/shortcuts/save-to-nas.json'));
 const workflow = JSON.parse(source);
 const hash = b => crypto.createHash('sha256').update(b).digest('hex');
