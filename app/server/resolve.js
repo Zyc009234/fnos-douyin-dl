@@ -7,16 +7,12 @@ const { spawn, execFileSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { findChromium } = require('./browser');
 
-const CHROMIUM_CANDIDATES = [process.env.CHROMIUM, '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'];
 const CDN = /douyinvod|zjcdn|bytecdn|bytevcloud/;
 const TIMEOUT_MS = 30000;
 const MOBILE_UA =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
-
-function findChromium() {
-  return CHROMIUM_CANDIDATES.find((p) => p && fs.existsSync(p)) || '';
-}
 
 // UA 里的版本号必须和 Chromium 实际版本一致，否则会被识别为自动化程序，接口返回空内容
 let browserInfo = null;
@@ -81,7 +77,7 @@ function resolveAweme(awemeId) {
 function runBrowser(awemeId) {
   const bin = findChromium();
   if (!bin) {
-    return Promise.reject(new Error('NAS 上没有安装 Chromium，无法解析分享链接。请用 SSH 执行：sudo apt install chromium'));
+    return Promise.reject(new Error('Chromium 运行环境未就绪，无法解析分享链接。请在管理页查看「下载环境」并重新检测；也可使用电脑书签方式。'));
   }
   const { ua, meta } = getBrowserInfo(bin);
   const dir = fs.mkdtempSync(path.join(process.env.TRIM_PKGTMP || os.tmpdir(), 'dydl-cr-'));

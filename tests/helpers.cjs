@@ -1,0 +1,34 @@
+'use strict';
+const { spawn } = require('node:child_process');
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const root = path.resolve(__dirname, '..');
+async function startServer(t, { mocked = true, browser = 'ready', mediaUrl } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'douyindl-test-'));
+  const bin = path.join(dir, 'chromium');
+  if (browser !== 'missing') {
+    fs.writeFileSync(bin, browser === 'ready' ? '#!/bin/sh\necho "Chromium 147.0.0.0"\n' : '#!/bin/sh\necho "missing library" >&2\nexit 127\n');
+    fs.chmodSync(bin, 0o755);
+  }
+  const child = spawn(process.execPath, [mocked ? 'tests/fixtures/run-server.cjs' : 'app/server/server.js'], {
+    cwd: root, env: { ...process.env, PORT: '0', TRIM_SERVICE_PORT: '', TRIM_PKGVAR: path.join(dir, 'var'), SAVE_DIR: path.join(dir, 'videos'), TRIM_DATA_SHARE_PATHS: '', CHROMIUM: bin, TEST_MEDIA_URL: mediaUrl || '' }, stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  t.after(async () => {
+    if (child.exitCode === null) { child.kill(); await new Promise((r) => child.once('exit', r)); }
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const base = await new Promise((resolve, reject) => {
+    let output = '', errors = '';
+    const timer = setTimeout(() => reject(new Error('Server startup timed out: ' + errors)), 10000);
+    child.stderr.on('data', b => { errors += b; });
+    child.stdout.on('data', b => {
+      output += b;
+      const m = output.match(/listening on :(\d+)/);
+      if (m) { clearTimeout(timer); resolve('http://127.0.0.1:' + m[1]); }
+    });
+    child.once('exit', (code) => { clearTimeout(timer); reject(new Error('Server exited ' + code + ': ' + errors)); });
+  });
+  return { base, dir, bin, child };
+}
+module.exports = { startServer, root };

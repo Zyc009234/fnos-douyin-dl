@@ -10,6 +10,7 @@ const { Readable } = require('stream');
 const { pipeline } = require('stream/promises');
 const os = require('os');
 const { findAwemeId, resolveAweme, findChromium } = require('./resolve');
+const { inspectChromium } = require('./browser');
 
 // 部分网络环境 IPv6 不通，优先使用 IPv4
 dns.setDefaultResultOrder('ipv4first');
@@ -301,7 +302,7 @@ function readBody(req, limit = 64 * 1024) {
   });
 }
 
-function serveStatic(res, file) {
+function serveStatic(res, file, headers = {}) {
   fs.stat(file, (err, st) => {
     if (err || !st.isFile()) {
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
@@ -311,6 +312,7 @@ function serveStatic(res, file) {
       'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream',
       'Content-Length': st.size,
       'Cache-Control': 'no-cache',
+      ...headers,
     });
     fs.createReadStream(file).pipe(res);
   });
@@ -363,6 +365,19 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'GET' && p === '/add') {
       return serveStatic(res, path.join(WWW_DIR, 'add.html'));
+    }
+    if (req.method === 'GET' && p === '/api/setup') {
+      return sendJson(res, 200, {
+        browser: await inspectChromium(),
+        shortcutAvailable: fs.existsSync(path.join(WWW_DIR, 'shortcuts', 'save-to-nas.shortcut')),
+      });
+    }
+    if (req.method === 'GET' && p === '/api/shortcut') {
+      return serveStatic(res, path.join(WWW_DIR, 'shortcuts', 'save-to-nas.shortcut'), {
+        'Content-Type': 'application/x-apple-shortcut',
+        'Content-Disposition': 'attachment; filename="Save-to-NAS.shortcut"; filename*=UTF-8\'\'%E5%AD%98%E5%88%B0NAS.shortcut',
+        'X-Content-Type-Options': 'nosniff',
+      });
     }
     if (req.method === 'GET' && p.startsWith('/static/')) {
       const f = path.join(WWW_DIR, path.normalize(p.slice('/static/'.length)).replace(/^(\.\.[\\/])+/, ''));
@@ -446,5 +461,5 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, '0.0.0.0', () => {
-  console.log(`[douyin-dl] listening on :${PORT}, saving to ${saveDir}`);
+  console.log(`[douyin-dl] listening on :${server.address().port}, saving to ${saveDir}`);
 });

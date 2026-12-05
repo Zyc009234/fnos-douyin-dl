@@ -4,3 +4,5 @@
 var/
 videos/
 node_modules/
+.shortcut-build/
+__pycache__/

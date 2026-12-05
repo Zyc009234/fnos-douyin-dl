@@ -171,3 +171,16 @@ h3 { margin: 14px 0 6px; font-size: 14px; }
 .chips .btn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .btn.ghost.active { border-color: var(--accent); color: var(--accent); }
 #saveDirMsg:empty { display: none; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+#shareText { font: inherit; padding: 12px; min-height: 94px; }
+#browserNotice { margin-top: 14px; margin-bottom: 0; }
+#browserNotice .btn, #browserNotice a { margin-left: 8px; }
+#shortcutAddress { font-size: 12px; }
+@media (max-width: 560px) {
+  .wrap { padding: 16px 12px 32px; }
+  .panel { padding: 16px; }
+  .btn { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
+  #quickDownload .chips .btn { flex: 1; }
+  #browserNotice .btn, #browserNotice a { margin: 8px 8px 0 0; }
+  #shortcutDownload { white-space: normal; width: 100%; }
+}
