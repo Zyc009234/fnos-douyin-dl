@@ -7,7 +7,14 @@ function douyinToNas(NAS) {
     alert('请在抖音视频页面使用：电脑打开 www.douyin.com，手机用浏览器打开抖音分享链接');
     return;
   }
-  var NOT_FOUND = '没有找到可下载的视频。\n请先打开视频并让它开始播放；直播、图集暂不支持。';
+  // Static notes have no video element. Let the NAS parse the actual album,
+  // rather than accidentally taking an unrelated/background video on the page.
+  if (/\/note\/\d{15,20}/.test(location.pathname)) {
+    var noteTarget = NAS + '/add?text=' + encodeURIComponent(location.origin + location.pathname);
+    if (!window.open(noteTarget, 'douyin_to_nas', 'width=460,height=360')) location.href = noteTarget;
+    return;
+  }
+  var NOT_FOUND = '没有找到可下载的视频。\n请先打开视频并让它开始播放；静态图集请复制作品链接到管理页；直播和实况图暂不支持。';
   var CDN = /douyinvod|zjcdn|bytecdn|bytevcloud/;
   function httpSources(v) {
     var list = [v.currentSrc].concat([].map.call(v.querySelectorAll('source'), function (s) { return s.src; }));

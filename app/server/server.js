@@ -11,6 +11,8 @@ const { pipeline } = require('stream/promises');
 const os = require('os');
 const { findAwemeId, resolveAweme, findChromium } = require('./resolve');
 const { inspectChromium } = require('./browser');
+const { IMAGE_MIME, httpUrls } = require('./media');
+const { safeSavedFile, listSavedMedia, deleteAlbum, downloadAlbum } = require('./albums');
 
 // 部分网络环境 IPv6 不通，优先使用 IPv4
 dns.setDefaultResultOrder('ipv4first');
@@ -122,7 +124,16 @@ function isAllowedMediaUrl(u) {
 }
 
 function findExisting(id) {
-  return id && tasks.find((t) => t.awemeId === id && t.status !== 'error');
+  return id && tasks.find((t) => {
+    if (t.awemeId !== id || t.status === 'error') return false;
+    if (t.type !== 'album' || t.status !== 'done') return true;
+    // A deleted/incomplete album (or a newly selected output location) can be
+    // downloaded again; active jobs and intact albums are still deduplicated.
+    return typeof t.outputDir === 'string' && path.resolve(t.outputDir) === path.resolve(saveDir) && Array.isArray(t.files) && t.files.length === t.itemCount && t.files.every(name => {
+      const file = safeSavedFile(saveDir, name);
+      return file && fs.existsSync(file);
+    });
+  });
 }
 
 function newTask(id, status) {
@@ -133,6 +144,10 @@ function newTask(id, status) {
     author: '',
     pageUrl: '',
     videoUrl: '',
+    type: 'video',
+    files: [],
+    itemCount: 1,
+    completed: 0,
     status,
     received: 0,
     total: 0,
@@ -171,15 +186,26 @@ async function shareTask(text) {
   saveHistory();
   try {
     const info = await resolveAweme(id);
-    task.title = sanitize(info.title) || '抖音视频';
+    task.title = sanitize(info.title) || (info.type === 'album' ? '抖音图集' : '抖音视频');
     task.author = sanitize(info.author);
-    task.videoUrl = info.url;
+    task.type = info.type || 'video';
+    if (task.type === 'album') {
+      // Validate the full group before starting so missing entries never turn
+      // into a shorter, apparently successful album.
+      if (!Array.isArray(info.images) || !info.images.length) throw new Error('图集没有可下载图片');
+      task.images = info.images.map((image, i) => {
+        const urls = httpUrls(image.urls);
+        if (!urls.length) throw new Error(`图集第 ${i + 1} 张没有可用图片地址`);
+        return { urls };
+      });
+      task.itemCount = task.images.length;
+    } else task.videoUrl = info.url;
     task.status = 'queued';
     saveHistory();
     pump();
     return { task, duplicate: false };
   } catch (e) {
-    task.title = '抖音视频 ' + id;
+    task.title = '抖音作品 ' + id;
     task.status = 'error';
     task.error = e.message || String(e);
     saveHistory();
@@ -228,6 +254,7 @@ function pump() {
       })
       .finally(() => {
         delete next.videoUrl; // 带签名的临时地址，完成后无需保留
+        delete next.images;
         running--;
         saveHistory();
         pump();
@@ -243,6 +270,11 @@ async function download(task) {
   } catch (e) {
     throw new Error('保存位置 ' + saveDir + ' 不可用：' + e.message);
   }
+  const base = sanitize([task.author, task.title, task.awemeId].filter(Boolean).join('_')) || task.tid;
+  if (task.type === 'album') {
+    task.outputDir = dir;
+    return downloadAlbum(task, dir, base, saveHistory);
+  }
   const res = await fetch(task.videoUrl, {
     headers: { 'User-Agent': UA, Referer: 'https://www.douyin.com/' },
     redirect: 'follow',
@@ -252,7 +284,6 @@ async function download(task) {
   if (/text\/html|json/.test(type)) throw new Error('返回的不是视频文件，链接可能已失效');
 
   task.total = Number(res.headers.get('content-length')) || 0;
-  const base = sanitize([task.author, task.title, task.awemeId].filter(Boolean).join('_')) || task.tid;
   const finalPath = uniquePath(dir, base, '.mp4');
   const tmpPath = finalPath + '.part';
 
@@ -268,11 +299,14 @@ async function download(task) {
     throw e;
   }
   task.file = path.basename(finalPath);
+  task.files = [task.file];
+  task.completed = 1;
 }
 
 // ---------- HTTP ----------
 
 const MIME = {
+  ...IMAGE_MIME,
   '.html': 'text/html; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -319,12 +353,13 @@ function serveStatic(res, file, headers = {}) {
 }
 
 // 视频文件支持 Range，便于网页内预览拖动
-function serveVideo(req, res, file) {
+function serveMedia(req, res, file) {
   fs.stat(file, (err, st) => {
     if (err || !st.isFile()) return sendJson(res, 404, { error: '文件不存在' });
     const range = /bytes=(\d*)-(\d*)/.exec(req.headers.range || '');
     const headers = {
-      'Content-Type': 'video/mp4',
+      'Content-Type': MIME[path.extname(file).toLowerCase()],
+      'X-Content-Type-Options': 'nosniff',
       'Accept-Ranges': 'bytes',
       'Content-Disposition': `inline; filename*=UTF-8''${encodeURIComponent(path.basename(file))}`,
     };
@@ -344,14 +379,8 @@ function serveVideo(req, res, file) {
   });
 }
 
-function safeSavedFile(name) {
-  const base = path.basename(String(name || ''));
-  if (!base || base.startsWith('.') || !base.endsWith('.mp4')) return null;
-  return path.join(saveDir, base);
-}
-
 function publicTask(t) {
-  const { videoUrl, ...rest } = t;
+  const { videoUrl, images, outputDir, ...rest } = t;
   return rest;
 }
 
@@ -416,20 +445,11 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true });
     }
     if (req.method === 'GET' && p === '/api/files') {
-      let entries;
       try {
-        entries = fs.readdirSync(saveDir, { withFileTypes: true });
+        return sendJson(res, 200, { saveDir, files: listSavedMedia(saveDir) });
       } catch (e) {
         return sendJson(res, 200, { saveDir, files: [], error: '无法读取保存位置：' + e.message });
       }
-      const files = entries
-        .filter((d) => d.isFile() && d.name.endsWith('.mp4'))
-        .map((d) => {
-          const st = fs.statSync(path.join(saveDir, d.name));
-          return { name: d.name, size: st.size, mtime: st.mtimeMs };
-        })
-        .sort((a, b) => b.mtime - a.mtime);
-      return sendJson(res, 200, { saveDir, files });
     }
     if (req.method === 'GET' && p === '/api/settings') {
       return sendJson(res, 200, { saveDir, defaultDir: DEFAULT_SAVE_DIR, accessible: accessiblePaths() });
@@ -444,10 +464,14 @@ const server = http.createServer(async (req, res) => {
       }
       return sendJson(res, 200, { ok: true, saveDir, defaultDir: DEFAULT_SAVE_DIR, accessible: accessiblePaths() });
     }
+    if (req.method === 'DELETE' && p.startsWith('/api/albums/')) {
+      try { return sendJson(res, 200, deleteAlbum(saveDir, decodeURIComponent(p.slice('/api/albums/'.length)))); }
+      catch (e) { return sendJson(res, 400, { error: e.message }); }
+    }
     if (p.startsWith('/files/')) {
-      const f = safeSavedFile(decodeURIComponent(p.slice('/files/'.length)));
+      const f = safeSavedFile(saveDir, decodeURIComponent(p.slice('/files/'.length)));
       if (!f) return sendJson(res, 400, { error: '文件名无效' });
-      if (req.method === 'GET') return serveVideo(req, res, f);
+      if (req.method === 'GET') return serveMedia(req, res, f);
       if (req.method === 'DELETE') {
         fs.rmSync(f, { force: true });
         return sendJson(res, 200, { ok: true });

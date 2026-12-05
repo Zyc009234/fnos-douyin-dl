@@ -1,6 +1,6 @@
 'use strict';
 // 分享链接解析：在 NAS 上用无头 Chromium 打开抖音电脑版作品页，截获页面自己发出的
-// 作品详情请求（带抖音的签名），从响应里取无水印播放地址、文案和作者。
+// 作品详情请求（带抖音的签名），从响应里取视频或纯静态图集、文案和作者。
 // 抖音的接口直接请求会被风控拦截，分享页也不再输出视频数据，所以只能借助真实浏览器。
 
 const { spawn, execFileSync } = require('child_process');
@@ -8,8 +8,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { findChromium } = require('./browser');
+const { parseAwemeDetail } = require('./media');
 
-const CDN = /douyinvod|zjcdn|bytecdn|bytevcloud/;
 const TIMEOUT_MS = 30000;
 const MOBILE_UA =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
@@ -156,11 +156,7 @@ function runBrowser(awemeId) {
             }
             return;
           }
-          if (a.images && a.images.length) return finish(new Error('这是图集作品，暂不支持下载'));
-          const list = (a.video && a.video.play_addr && a.video.play_addr.url_list) || [];
-          const url = list.filter((u) => CDN.test(u))[0] || list[0];
-          if (!url) return finish(new Error('没有找到视频地址，直播和图集暂不支持'));
-          finish(null, { url, id: a.aweme_id || awemeId, title: a.desc || '', author: (a.author && a.author.nickname) || '' });
+          try { finish(null, parseAwemeDetail(a, awemeId)); } catch (e) { finish(e); }
         }
       };
       await new Promise((r, j) => { ws.onopen = r; ws.onerror = () => j(new Error('连接 Chromium 失败')); });

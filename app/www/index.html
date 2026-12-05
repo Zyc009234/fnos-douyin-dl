@@ -82,10 +82,10 @@
 
   <section class="panel">
     <div class="panel-head">
-      <h2>已下载的视频</h2>
+      <h2>已下载的视频和图集</h2>
       <button class="btn ghost small" id="refreshFiles">刷新</button>
     </div>
-    <ul class="list" id="files"><li class="empty">还没有视频</li></ul>
+    <ul class="list" id="files"><li class="empty">还没有下载内容</li></ul>
   </section>
 
   <section class="panel" id="settings">
@@ -96,7 +96,7 @@
       <button class="btn ghost" id="resetDirBtn">恢复默认</button>
     </div>
     <p class="muted" id="saveDirMsg"></p>
-    <p class="muted">如果应用还没有这个文件夹的权限，会跳到飞牛的授权页面确认（需要管理员）。修改只影响之后的下载，已下载的视频还留在原来的位置。</p>
+    <p class="muted">如果应用还没有这个文件夹的权限，会跳到飞牛的授权页面确认（需要管理员）。修改只影响之后的下载，已下载的视频和图集还留在原来的位置。</p>
     <details>
       <summary>手动填写路径</summary>
       <div class="share-row">
@@ -109,6 +109,20 @@
 </main>
 
 <dialog id="player"><video controls autoplay playsinline></video><form method="dialog"><button class="btn">关闭</button></form></dialog>
+<dialog id="gallery" aria-labelledby="galleryTitle">
+  <h2 id="galleryTitle">图片预览</h2>
+  <img id="galleryImage" alt="">
+  <p id="galleryError" class="msg-err" role="status" hidden>图片加载失败，文件可能已被删除，请刷新列表。</p>
+  <div class="gallery-controls">
+    <button class="btn ghost" id="prevImage" aria-label="上一张">上一张</button>
+    <span id="galleryPosition" aria-live="polite"></span>
+    <button class="btn ghost" id="nextImage" aria-label="下一张">下一张</button>
+  </div>
+  <div class="gallery-controls">
+    <a class="btn ghost" id="downloadImage" download>下载当前图片</a>
+    <form method="dialog"><button class="btn">关闭图片预览</button></form>
+  </div>
+</dialog>
 
 <script>
 const $ = (s) => document.querySelector(s);
@@ -230,15 +244,17 @@ async function loadTasks() {
     const ul = $('#tasks');
     if (!data.tasks.length) { ul.innerHTML = '<li class="empty">还没有任务</li>'; return; }
     ul.innerHTML = data.tasks.map((t) => {
+      const album = t.type === 'album';
+      const count = album ? `${t.completed || 0}/${t.itemCount || 0} 张 · ` : '';
       const pct = t.total ? Math.floor(t.received / t.total * 100) : 0;
       const sub = t.status === 'downloading'
-        ? (t.total ? `${pct}% · ${fmtSize(t.received)} / ${fmtSize(t.total)}` : fmtSize(t.received))
-        : t.status === 'error' ? esc(t.error) : t.status === 'done' ? esc(t.file) : '';
+        ? (album ? count + fmtSize(t.received) : t.total ? `${pct}% · ${fmtSize(t.received)} / ${fmtSize(t.total)}` : fmtSize(t.received))
+        : t.status === 'error' ? esc(t.error) : t.status === 'done' ? (album ? `${t.files?.length || 0} 张图片 · ${esc(t.albumDir)}` : esc(t.file)) : '';
       return `<li>
         <div class="main">
-          <div class="title">${esc(t.title)}</div>
+          <div class="title">${album ? '[静态图集] ' : ''}${esc(t.title)}</div>
           <div class="muted">${t.author ? '@' + esc(t.author) + ' · ' : ''}${fmtTime(t.createdAt)}${sub ? ' · ' + sub : ''}</div>
-          ${t.status === 'downloading' ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ''}
+          ${t.status === 'downloading' ? `<div class="bar"><i style="width:${album ? Math.floor((t.completed || 0) / t.itemCount * 100) : pct}%"></i></div>` : ''}
         </div>
         <span class="tag ${t.status}">${STATUS[t.status] || t.status}</span>
       </li>`;
@@ -248,37 +264,84 @@ async function loadTasks() {
   } catch (e) { /* 服务重启时忽略 */ }
 }
 
+let savedEntries = [];
+const mediaHref = name => 'files/' + encodeURIComponent(name);
 async function loadFiles() {
   const data = await (await fetch('api/files')).json();
   const ul = $('#files');
   if (data.error) { ul.innerHTML = `<li class="empty msg-err">${esc(data.error)}</li>`; return; }
-  if (!data.files.length) { ul.innerHTML = '<li class="empty">还没有视频</li>'; return; }
-  ul.innerHTML = data.files.map((f) => {
-    const href = 'files/' + encodeURIComponent(f.name);
+  savedEntries = data.files;
+  if (!data.files.length) { ul.innerHTML = '<li class="empty">还没有下载内容</li>'; return; }
+  ul.innerHTML = data.files.map((f, index) => {
+    const album = f.type === 'album', image = f.type === 'image';
+    const href = mediaHref(f.name);
+    const preview = album ? mediaHref(f.files[0].name) : image ? href : '';
     return `<li>
+      ${preview ? `<button class="thumbnail" data-gallery="${index}" aria-label="查看${album ? '图集' : '图片'}：${esc(f.name)}"><img src="${esc(preview)}" alt="${album ? '图集首图' : '图片缩略图'}" loading="lazy"></button>` : ''}
       <div class="main">
         <div class="title">${esc(f.name)}</div>
-        <div class="muted">${fmtSize(f.size)} · ${fmtTime(f.mtime)}</div>
+        <div class="muted">${album ? f.count + ' 张 · ' : ''}${fmtSize(f.size)} · ${fmtTime(f.mtime)}</div>
       </div>
       <div class="actions">
-        <button class="btn ghost small" data-play="${esc(href)}">播放</button>
-        <a class="btn ghost small" href="${esc(href)}" download="${esc(f.name)}">下载</a>
-        <button class="btn ghost small danger" data-del="${esc(href)}">删除</button>
+        ${album || image ? `<button class="btn ghost small" data-gallery="${index}">${album ? '查看图集' : '查看图片'}</button>` : `<button class="btn ghost small" data-play="${esc(href)}">播放</button>`}
+        ${album ? '' : `<a class="btn ghost small" href="${esc(href)}" download="${esc(f.name)}">下载</a>`}
+        ${album ? `<button class="btn ghost small danger" data-delete-album="${esc(f.name)}">删除图集</button>` : `<button class="btn ghost small danger" data-del="${esc(href)}">删除</button>`}
       </div>
     </li>`;
   }).join('');
 }
 
+let galleryFiles = [], galleryIndex = 0;
+function renderImage() {
+  const f = galleryFiles[galleryIndex];
+  $('#galleryError').hidden = true;
+  $('#galleryImage').alt = `第 ${galleryIndex + 1} 张：${f.name.split('/').pop()}`;
+  $('#galleryImage').src = mediaHref(f.name);
+  $('#galleryPosition').textContent = `${galleryIndex + 1} / ${galleryFiles.length}`;
+  $('#prevImage').disabled = galleryIndex === 0;
+  $('#nextImage').disabled = galleryIndex === galleryFiles.length - 1;
+  $('#downloadImage').href = mediaHref(f.name);
+  $('#downloadImage').download = f.name.split('/').pop();
+}
+function openGallery(entry) {
+  galleryFiles = entry.type === 'album' ? entry.files : [entry];
+  if (!galleryFiles.length) return;
+  galleryIndex = 0;
+  $('#galleryTitle').textContent = entry.name;
+  renderImage();
+  $('#gallery').showModal();
+}
+function moveImage(step) {
+  const next = galleryIndex + step;
+  if (next < 0 || next >= galleryFiles.length) return;
+  galleryIndex = next; renderImage();
+}
+$('#prevImage').onclick = () => moveImage(-1);
+$('#nextImage').onclick = () => moveImage(1);
+$('#galleryImage').onerror = () => { $('#galleryError').hidden = false; };
+$('#galleryImage').onload = () => { $('#galleryError').hidden = true; };
+$('#gallery').addEventListener('keydown', e => {
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); moveImage(e.key === 'ArrowLeft' ? -1 : 1); }
+});
+$('#gallery').addEventListener('close', () => { $('#galleryImage').removeAttribute('src'); galleryFiles = []; });
 $('#files').addEventListener('click', async (e) => {
-  const play = e.target.dataset.play, del = e.target.dataset.del;
+  const action = e.target.closest('[data-play],[data-gallery],[data-del],[data-delete-album]');
+  if (!action) return;
+  const { play, gallery, del, deleteAlbum } = action.dataset;
   if (play) {
     const dlg = $('#player');
     dlg.querySelector('video').src = play;
     dlg.showModal();
   }
-  if (del && confirm('确定删除这个视频文件？')) {
-    await fetch(del, { method: 'DELETE' });
-    loadFiles();
+  if (gallery != null) openGallery(savedEntries[Number(gallery)]);
+  if ((del || deleteAlbum) && confirm(deleteAlbum ? '确定删除这个图集中的全部图片？' : '确定删除这个文件？')) {
+    try {
+      const res = await fetch(deleteAlbum ? 'api/albums/' + encodeURIComponent(deleteAlbum) : del, { method: 'DELETE' });
+      const result = await res.json();
+      if (!res.ok) throw new Error(result.error || '删除失败');
+      if (result.message?.includes('保留')) alert(result.message);
+      loadFiles();
+    } catch (err) { alert(err.message); }
   }
 });
 $('#player').addEventListener('close', () => { const v = $('#player video'); v.pause(); v.removeAttribute('src'); v.load(); });

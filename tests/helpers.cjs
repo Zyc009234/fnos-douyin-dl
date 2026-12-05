@@ -4,15 +4,19 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const root = path.resolve(__dirname, '..');
-async function startServer(t, { mocked = true, browser = 'ready', mediaUrl } = {}) {
+async function startServer(t, { mocked = true, browser = 'ready', mediaUrl, detail, history } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'douyindl-test-'));
   const bin = path.join(dir, 'chromium');
+  if (history) {
+    fs.mkdirSync(path.join(dir, 'var'));
+    fs.writeFileSync(path.join(dir, 'var/history.json'), JSON.stringify(history));
+  }
   if (browser !== 'missing') {
     fs.writeFileSync(bin, browser === 'ready' ? '#!/bin/sh\necho "Chromium 147.0.0.0"\n' : '#!/bin/sh\necho "missing library" >&2\nexit 127\n');
     fs.chmodSync(bin, 0o755);
   }
   const child = spawn(process.execPath, [mocked ? 'tests/fixtures/run-server.cjs' : 'app/server/server.js'], {
-    cwd: root, env: { ...process.env, PORT: '0', TRIM_SERVICE_PORT: '', TRIM_PKGVAR: path.join(dir, 'var'), SAVE_DIR: path.join(dir, 'videos'), TRIM_DATA_SHARE_PATHS: '', CHROMIUM: bin, TEST_MEDIA_URL: mediaUrl || '' }, stdio: ['ignore', 'pipe', 'pipe'],
+    cwd: root, env: { ...process.env, PORT: '0', TRIM_SERVICE_PORT: '', TRIM_PKGVAR: path.join(dir, 'var'), SAVE_DIR: path.join(dir, 'videos'), TRIM_DATA_SHARE_PATHS: '', CHROMIUM: bin, TEST_MEDIA_URL: mediaUrl || '', TEST_AWEME_DETAIL: detail ? JSON.stringify(detail) : '' }, stdio: ['ignore', 'pipe', 'pipe'],
   });
   t.after(async () => {
     if (child.exitCode === null) { child.kill(); await new Promise((r) => child.once('exit', r)); }

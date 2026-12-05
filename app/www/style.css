@@ -171,6 +171,13 @@ h3 { margin: 14px 0 6px; font-size: 14px; }
 .chips .btn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .btn.ghost.active { border-color: var(--accent); color: var(--accent); }
 #saveDirMsg:empty { display: none; }
+.thumbnail { flex: 0 0 64px; padding: 0; border: 0; background: var(--bg); border-radius: 6px; overflow: hidden; cursor: pointer; }
+.thumbnail img { display: block; width: 64px; height: 64px; object-fit: cover; }
+#gallery { width: min(760px, 92vw); }
+#galleryTitle { overflow-wrap: anywhere; }
+#galleryImage { display: block; max-width: 100%; max-height: 64vh; margin: 0 auto; object-fit: contain; }
+.gallery-controls { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 12px; flex-wrap: wrap; }
+.gallery-controls form { margin: 0; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
 #shareText { font: inherit; padding: 12px; min-height: 94px; }
 #browserNotice { margin-top: 14px; margin-bottom: 0; }
