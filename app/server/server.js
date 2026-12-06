@@ -6,10 +6,15 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const dns = require('dns');
-const { Readable } = require('stream');
-const { pipeline } = require('stream/promises');
 const os = require('os');
+const { gifInfo } = require('./gif');
 const { findAwemeId, resolveAweme, findChromium } = require('./resolve');
+const { inspectChromium } = require('./browser');
+const { createAccess } = require('./access');
+const { createCookieStore } = require('./cookie-store');
+const { downloadVideo } = require('./video-download');
+const { IMAGE_MIME, httpUrls } = require('./media');
+const { safeSavedFile, listSavedMedia, deleteAlbum, downloadAlbum } = require('./albums');
 
 // 部分网络环境 IPv6 不通，优先使用 IPv4
 dns.setDefaultResultOrder('ipv4first');
@@ -25,12 +30,10 @@ const HISTORY_FILE = path.join(VAR_DIR, 'history.json');
 const MAX_CONCURRENT = 2;
 const MAX_HISTORY = 200;
 
-const UA =
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
-  '(KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36';
-
 fs.mkdirSync(VAR_DIR, { recursive: true });
 fs.mkdirSync(DEFAULT_SAVE_DIR, { recursive: true });
+const access = createAccess(VAR_DIR);
+const cookieStore = createCookieStore(VAR_DIR);
 
 // ---------- 保存位置 ----------
 // 默认存到应用的共享目录；也可以改成其他文件夹，但应用以独立账号运行，
@@ -93,7 +96,7 @@ let saveTimer = null;
 function saveHistory() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
-    fs.writeFile(HISTORY_FILE, JSON.stringify(tasks.slice(0, MAX_HISTORY)), () => {});
+    fs.writeFile(HISTORY_FILE, JSON.stringify(tasks.slice(0, MAX_HISTORY).map(t => ({ ...publicTask(t), outputDir: t.outputDir }))), () => {});
   }, 500);
 }
 
@@ -103,12 +106,6 @@ function sanitize(name) {
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 80);
-}
-
-function uniquePath(dir, base, ext) {
-  let p = path.join(dir, base + ext);
-  for (let i = 2; fs.existsSync(p); i++) p = path.join(dir, `${base} (${i})${ext}`);
-  return p;
 }
 
 function isAllowedMediaUrl(u) {
@@ -121,7 +118,16 @@ function isAllowedMediaUrl(u) {
 }
 
 function findExisting(id) {
-  return id && tasks.find((t) => t.awemeId === id && t.status !== 'error');
+  return id && tasks.find((t) => {
+    if (t.awemeId !== id || t.status === 'error') return false;
+    if ((!t.group && t.type !== 'album') || t.status !== 'done') return true;
+    // A deleted/incomplete album (or a newly selected output location) can be
+    // downloaded again; active jobs and intact albums are still deduplicated.
+    return typeof t.outputDir === 'string' && path.resolve(t.outputDir) === path.resolve(saveDir) && Array.isArray(t.files) && t.files.length === t.itemCount && t.files.every(name => {
+      const file = safeSavedFile(saveDir, name);
+      return file && fs.existsSync(file);
+    });
+  });
 }
 
 function newTask(id, status) {
@@ -132,6 +138,10 @@ function newTask(id, status) {
     author: '',
     pageUrl: '',
     videoUrl: '',
+    type: 'video',
+    files: [],
+    itemCount: 1,
+    completed: 0,
     status,
     received: 0,
     total: 0,
@@ -151,7 +161,7 @@ function addTask(info) {
   const task = newTask(id, 'queued');
   task.title = sanitize(info.title) || '抖音视频';
   task.author = sanitize(info.author);
-  task.pageUrl = String(info.pageUrl || '');
+  task.pageUrl = id ? 'https://www.douyin.com/video/' + id : '';
   task.videoUrl = String(info.url);
   saveHistory();
   pump();
@@ -159,26 +169,25 @@ function addTask(info) {
 }
 
 // 分享链接：先在 NAS 上解析出无水印地址（见 resolve.js），再加入下载队列
-async function shareTask(text) {
+async function shareTask(text, useCookie = true) {
   const id = await findAwemeId(text);
   const existing = findExisting(id);
   if (existing) return { task: existing, duplicate: true };
 
   const task = newTask(id, 'resolving');
   task.title = '正在解析…';
+  task.useCookie = useCookie;
   task.pageUrl = 'https://www.douyin.com/video/' + id;
   saveHistory();
   try {
-    const info = await resolveAweme(id);
-    task.title = sanitize(info.title) || '抖音视频';
-    task.author = sanitize(info.author);
-    task.videoUrl = info.url;
+    const info = await resolveWithCookie(id, useCookie);
+    applyInfo(task, info);
     task.status = 'queued';
     saveHistory();
     pump();
     return { task, duplicate: false };
   } catch (e) {
-    task.title = '抖音视频 ' + id;
+    task.title = '抖音作品 ' + id;
     task.status = 'error';
     task.error = e.message || String(e);
     saveHistory();
@@ -186,7 +195,30 @@ async function shareTask(text) {
   }
 }
 
-// 快捷指令不带飞牛的登录状态，走不了 CGI 入口，只能直连服务端口；列出局域网地址供管理页显示
+function applyInfo(task, info) {
+  task.title = sanitize(info.title) || '抖音作品';
+  task.author = sanitize(info.author);
+  task.type = info.type || 'video';
+  task.group = !!info.assets?.length;
+  task.assets = info.assets;
+  task.downloadUA = info.downloadUA;
+  task.images = info.images;
+  task.videoUrl = info.url;
+  task.videoCandidates = info.candidates;
+  task.itemCount = task.group ? info.assets.length : 1;
+}
+
+function addGif(value) {
+  const info = gifInfo(value);
+  const existing = tasks.find(t => t.sourceKey === info.sourceKey && t.status !== 'error' &&
+    (t.status !== 'done' || (t.outputDir === saveDir && t.files?.length === t.itemCount && t.files.every(n => { const f=safeSavedFile(saveDir,n); return f && fs.existsSync(f); }))));
+  if (existing) return { task: existing, duplicate: true };
+  const task = newTask('', 'queued');
+  applyInfo(task, info); task.sourceKey = info.sourceKey;
+  saveHistory(); pump(); return { task, duplicate: false };
+}
+
+// 供已鉴权的外部客户端配置 POST 入口（访问密钥只能放 Authorization Header）
 function shareUrls() {
   const ips = [];
   for (const list of Object.values(os.networkInterfaces())) {
@@ -197,17 +229,29 @@ function shareUrls() {
   return ips.map((ip) => `http://${ip}:${PORT}/api/share`);
 }
 
-// 快捷指令可能以 JSON、表单或纯文本发送分享内容，也可能放在 ?text= 里，统一拼成一段文本再找链接
+// 已鉴权 POST 支持 JSON、表单、纯文本；Cookie 和访问密钥不能放在分享 URL 中
 function shareText(raw, url) {
   const parts = [url.searchParams.get('text') || ''];
   try {
     const j = JSON.parse(raw);
-    parts.push(j && typeof j === 'object' ? Object.values(j).join(' ') : String(j));
+    parts.push(j && typeof j === 'object' ? Object.values(j).filter(value => typeof value === 'string').join(' ') : String(j));
   } catch (e) {
     parts.push(raw);
     try { parts.push(decodeURIComponent(raw.replace(/\+/g, ' '))); } catch (e2) {}
   }
   return parts.join(' ');
+}
+
+async function resolveWithCookie(id, useCookie) {
+  const snapshot = useCookie ? cookieStore.snapshot() : { cookies: [], revision: null };
+  try {
+    const info = await resolveAweme(id, { cookies: snapshot.cookies });
+    if (snapshot.revision) cookieStore.record(snapshot.revision, 'used_unverified');
+    return info;
+  } catch (e) {
+    if (snapshot.revision && e.code === 'LOGIN_REQUIRED') cookieStore.record(snapshot.revision, 'needs_login');
+    throw e;
+  }
 }
 
 let running = 0;
@@ -227,6 +271,10 @@ function pump() {
       })
       .finally(() => {
         delete next.videoUrl; // 带签名的临时地址，完成后无需保留
+        delete next.images;
+        delete next.assets;
+        delete next.videoCandidates;
+        delete next.downloadUA;
         running--;
         saveHistory();
         pump();
@@ -242,36 +290,28 @@ async function download(task) {
   } catch (e) {
     throw new Error('保存位置 ' + saveDir + ' 不可用：' + e.message);
   }
-  const res = await fetch(task.videoUrl, {
-    headers: { 'User-Agent': UA, Referer: 'https://www.douyin.com/' },
-    redirect: 'follow',
-  });
-  if (!res.ok) throw new Error(`下载失败：HTTP ${res.status}（链接可能已过期，请回到抖音页面重新发送）`);
-  const type = res.headers.get('content-type') || '';
-  if (/text\/html|json/.test(type)) throw new Error('返回的不是视频文件，链接可能已失效');
-
-  task.total = Number(res.headers.get('content-length')) || 0;
   const base = sanitize([task.author, task.title, task.awemeId].filter(Boolean).join('_')) || task.tid;
-  const finalPath = uniquePath(dir, base, '.mp4');
-  const tmpPath = finalPath + '.part';
-
-  const body = Readable.fromWeb(res.body);
-  body.on('data', (chunk) => {
-    task.received += chunk.length;
-  });
-  try {
-    await pipeline(body, fs.createWriteStream(tmpPath));
-    fs.renameSync(tmpPath, finalPath);
-  } catch (e) {
-    fs.rm(tmpPath, { force: true }, () => {});
-    throw e;
+  task.outputDir = dir;
+  const run = () => task.group ? downloadAlbum(task, dir, base, saveHistory) : downloadVideo(task, dir, base);
+  try { return await run(); }
+  catch (e) {
+    if (e.code !== 'MEDIA_URL_EXPIRED' || !task.awemeId || task.refreshed) throw e;
+    // Refresh the full paired/group resource set, never keep a half live photo
+    // or silently drop the dynamic cover when signed addresses expire.
+    task.refreshed = true;
+    const info = await resolveWithCookie(task.awemeId, task.useCookie !== false);
+    if (info.type !== task.type || !!info.assets?.length !== task.group) throw new Error('作品类型已变化，请重新提交');
+    applyInfo(task, info);
+    task.received = 0; task.total = 0; task.completed = 0;
+    task.qualityNotice = '媒体地址已刷新一次';
+    return run();
   }
-  task.file = path.basename(finalPath);
 }
 
 // ---------- HTTP ----------
 
 const MIME = {
+  ...IMAGE_MIME,
   '.html': 'text/html; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -301,7 +341,7 @@ function readBody(req, limit = 64 * 1024) {
   });
 }
 
-function serveStatic(res, file) {
+function serveStatic(res, file, headers = {}) {
   fs.stat(file, (err, st) => {
     if (err || !st.isFile()) {
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
@@ -311,18 +351,20 @@ function serveStatic(res, file) {
       'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream',
       'Content-Length': st.size,
       'Cache-Control': 'no-cache',
+      ...headers,
     });
     fs.createReadStream(file).pipe(res);
   });
 }
 
 // 视频文件支持 Range，便于网页内预览拖动
-function serveVideo(req, res, file) {
+function serveMedia(req, res, file) {
   fs.stat(file, (err, st) => {
     if (err || !st.isFile()) return sendJson(res, 404, { error: '文件不存在' });
     const range = /bytes=(\d*)-(\d*)/.exec(req.headers.range || '');
     const headers = {
-      'Content-Type': 'video/mp4',
+      'Content-Type': MIME[path.extname(file).toLowerCase()],
+      'X-Content-Type-Options': 'nosniff',
       'Accept-Ranges': 'bytes',
       'Content-Disposition': `inline; filename*=UTF-8''${encodeURIComponent(path.basename(file))}`,
     };
@@ -342,18 +384,15 @@ function serveVideo(req, res, file) {
   });
 }
 
-function safeSavedFile(name) {
-  const base = path.basename(String(name || ''));
-  if (!base || base.startsWith('.') || !base.endsWith('.mp4')) return null;
-  return path.join(saveDir, base);
-}
-
 function publicTask(t) {
-  const { videoUrl, ...rest } = t;
+  const { videoUrl, videoCandidates, downloadUA, images, assets, outputDir, ...rest } = t;
   return rest;
 }
 
 const server = http.createServer(async (req, res) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
   const url = new URL(req.url, 'http://localhost');
   const p = url.pathname;
 
@@ -370,6 +409,54 @@ const server = http.createServer(async (req, res) => {
       return serveStatic(res, f);
     }
 
+    // Only HTML/static assets and the login endpoint are public. No NAS headers,
+    // loopback address, query key or referer can substitute for authentication.
+    if (p === '/api/auth/login' && req.method === 'POST') {
+      if (url.search || !access.originAllowed(req)) return sendJson(res, 403, { error: '禁止跨站登录或 URL 密钥' });
+      const body = JSON.parse(await readBody(req, 2048));
+      const result = access.login(req, typeof body.key === 'string' ? body.key : '');
+      if (result.error) return sendJson(res, result.status, { error: result.error });
+      res.setHeader('Set-Cookie', result.cookie);
+      return sendJson(res, 200, { ok: true, csrf: result.csrf });
+    }
+    const user = access.identity(req);
+    if (!user) return sendJson(res, 401, { error: '请先使用应用访问密钥登录', code: 'AUTH_REQUIRED' });
+    if (!['GET', 'HEAD'].includes(req.method) && !access.mutationAllowed(req, user)) return sendJson(res, 403, { error: '会话校验失败，请刷新页面', code: 'CSRF' });
+    if (p === '/api/auth/session' && req.method === 'GET') return sendJson(res, 200, { ok: true, csrf: user.csrf || '', cookieTransport: access.cookieTransport(req) });
+    if (p === '/api/auth/logout' && req.method === 'POST') {
+      res.setHeader('Set-Cookie', access.logout(req, user)); return sendJson(res, 200, { ok: true });
+    }
+    if (p === '/api/cookie') {
+      if (url.search) return sendJson(res, 400, { error: 'Cookie 不允许放在 URL 中' });
+      if (req.method === 'GET') return sendJson(res, 200, cookieStore.status());
+      if (['POST', 'DELETE'].includes(req.method) && !access.cookieTransport(req)) return sendJson(res, 403, { error: '请通过 NAS 的 HTTPS 应用入口管理 Cookie；明文局域网端口不接收 Cookie', code: 'HTTPS_REQUIRED' });
+      if (req.method === 'POST') {
+        try { const body = JSON.parse(await readBody(req)); return sendJson(res, 200, cookieStore.import(body.cookie)); }
+        catch (e) { return sendJson(res, 400, { error: e.code?.startsWith('COOKIE_') ? e.message : 'Cookie 格式无效', code: e.code?.startsWith('COOKIE_') ? e.code : 'COOKIE_INPUT' }); }
+      }
+      if (req.method === 'DELETE') return sendJson(res, 200, cookieStore.clear());
+    }
+    if (req.method === 'GET' && p === '/api/setup') {
+      return sendJson(res, 200, {
+        browser: await inspectChromium(),
+        shortcutAvailable: fs.existsSync(path.join(WWW_DIR, 'shortcuts', 'save-to-nas.shortcut')),
+      });
+    }
+    if (req.method === 'GET' && p === '/api/shortcut') {
+      return serveStatic(res, path.join(WWW_DIR, 'shortcuts', 'save-to-nas.shortcut'), {
+        'Content-Type': 'application/x-apple-shortcut',
+        'Content-Disposition': 'attachment; filename="Save-to-NAS.shortcut"; filename*=UTF-8\'\'%E5%AD%98%E5%88%B0NAS.shortcut',
+        'X-Content-Type-Options': 'nosniff',
+      });
+    }
+    if (req.method === 'POST' && p === '/api/gif') {
+      if (url.search) return sendJson(res, 400, { error: '表情资源地址请放在请求体中' });
+      try {
+        const input = JSON.parse(await readBody(req));
+        const {task, duplicate} = addGif(input.url);
+        return sendJson(res, 200, {ok:true, duplicate, task:publicTask(task)});
+      } catch (e) { return sendJson(res, 400, {error:'GIF 表情提交失败：' + (e instanceof SyntaxError ? '请求格式无效' : e.message)}); }
+    }
     if (req.method === 'POST' && p === '/api/download') {
       const info = JSON.parse((await readBody(req)) || '{}');
       if (!isAllowedMediaUrl(info.url)) return sendJson(res, 400, { error: '视频地址无效' });
@@ -377,12 +464,16 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, duplicate, task: publicTask(task) });
     }
     // 分享链接下载：默认返回纯文本，方便快捷指令直接显示为通知；管理页带 ?json=1
-    if ((req.method === 'POST' || req.method === 'GET') && p === '/api/share') {
-      const text = shareText(req.method === 'POST' ? await readBody(req) : '', url);
+    if (p === '/api/share' && req.method === 'GET') return sendJson(res, 405, { error: '请使用已鉴权的 POST，或打开 /add 分享页面' });
+    if (req.method === 'POST' && p === '/api/share') {
+      const raw = await readBody(req);
+      const text = shareText(raw, url);
+      let useCookie = true;
+      try { useCookie = JSON.parse(raw).useCookie !== false; } catch (e) {}
       let code = 200;
       let data;
       try {
-        const { task, duplicate } = await shareTask(text);
+        const { task, duplicate } = await shareTask(text, useCookie);
         data = { ok: true, duplicate, message: (duplicate ? '已经在下载列表里了：' : '已加入下载：') + task.title, task: publicTask(task) };
       } catch (e) {
         code = 400;
@@ -401,20 +492,11 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true });
     }
     if (req.method === 'GET' && p === '/api/files') {
-      let entries;
       try {
-        entries = fs.readdirSync(saveDir, { withFileTypes: true });
+        return sendJson(res, 200, { saveDir, files: listSavedMedia(saveDir) });
       } catch (e) {
         return sendJson(res, 200, { saveDir, files: [], error: '无法读取保存位置：' + e.message });
       }
-      const files = entries
-        .filter((d) => d.isFile() && d.name.endsWith('.mp4'))
-        .map((d) => {
-          const st = fs.statSync(path.join(saveDir, d.name));
-          return { name: d.name, size: st.size, mtime: st.mtimeMs };
-        })
-        .sort((a, b) => b.mtime - a.mtime);
-      return sendJson(res, 200, { saveDir, files });
     }
     if (req.method === 'GET' && p === '/api/settings') {
       return sendJson(res, 200, { saveDir, defaultDir: DEFAULT_SAVE_DIR, accessible: accessiblePaths() });
@@ -429,10 +511,14 @@ const server = http.createServer(async (req, res) => {
       }
       return sendJson(res, 200, { ok: true, saveDir, defaultDir: DEFAULT_SAVE_DIR, accessible: accessiblePaths() });
     }
+    if (req.method === 'DELETE' && p.startsWith('/api/albums/')) {
+      try { return sendJson(res, 200, deleteAlbum(saveDir, decodeURIComponent(p.slice('/api/albums/'.length)))); }
+      catch (e) { return sendJson(res, 400, { error: e.message }); }
+    }
     if (p.startsWith('/files/')) {
-      const f = safeSavedFile(decodeURIComponent(p.slice('/files/'.length)));
+      const f = safeSavedFile(saveDir, decodeURIComponent(p.slice('/files/'.length)));
       if (!f) return sendJson(res, 400, { error: '文件名无效' });
-      if (req.method === 'GET') return serveVideo(req, res, f);
+      if (req.method === 'GET') return serveMedia(req, res, f);
       if (req.method === 'DELETE') {
         fs.rmSync(f, { force: true });
         return sendJson(res, 200, { ok: true });
@@ -441,10 +527,10 @@ const server = http.createServer(async (req, res) => {
 
     sendJson(res, 404, { error: 'not found' });
   } catch (e) {
-    sendJson(res, 500, { error: e.message || String(e) });
+    sendJson(res, 500, { error: '请求处理失败，请检查输入或重试' });
   }
 });
 
 server.listen(PORT, '0.0.0.0', () => {
-  console.log(`[douyin-dl] listening on :${PORT}, saving to ${saveDir}`);
+  console.log(`[douyin-dl] listening on :${server.address().port}, saving to ${saveDir}`);
 });

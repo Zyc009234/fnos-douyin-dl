@@ -1,0 +1,93 @@
+{
+  "WFWorkflowName": "存到NAS",
+  "WFWorkflowClientRelease": "15.0",
+  "WFWorkflowClientVersion": "900",
+  "WFWorkflowMinimumClientVersion": 900,
+  "WFWorkflowMinimumClientVersionString": "900",
+  "WFWorkflowIcon": {
+    "WFWorkflowIconStartColor": 4289331455,
+    "WFWorkflowIconGlyphNumber": 61440
+  },
+  "WFWorkflowTypes": [
+    "ActionExtension"
+  ],
+  "WFWorkflowInputContentItemClasses": [
+    "WFStringContentItem",
+    "WFURLContentItem",
+    "WFRichTextContentItem"
+  ],
+  "WFWorkflowOutputContentItemClasses": [],
+  "WFWorkflowHasShortcutInputVariables": true,
+  "WFWorkflowHasOutputFallback": false,
+  "WFWorkflowNoInputBehavior": {
+    "Name": "GetClipboard"
+  },
+  "WFWorkflowImportQuestions": [
+    {
+      "Category": "Parameter",
+      "ParameterKey": "WFTextActionText",
+      "ActionIndex": 0,
+      "Text": "粘贴「抖音下载」页面里复制的快捷指令地址（以 add?text= 结尾）。只需设置一次。",
+      "DefaultValue": "http://nas.local:8866/add?text="
+    }
+  ],
+  "WFWorkflowActions": [
+    {
+      "WFWorkflowActionIdentifier": "is.workflow.actions.gettext",
+      "WFWorkflowActionParameters": {
+        "WFTextActionText": "http://nas.local:8866/add?text=",
+        "UUID": "A31F08AB-4C6A-4A87-90ED-81B85D8280CC"
+      }
+    },
+    {
+      "WFWorkflowActionIdentifier": "is.workflow.actions.urlencode",
+      "WFWorkflowActionParameters": {
+        "WFEncodeMode": "Encode",
+        "WFInput": {
+          "Value": {
+            "Type": "ExtensionInput"
+          },
+          "WFSerializationType": "WFTextTokenAttachment"
+        },
+        "UUID": "DA49A209-81DD-4A4E-9F03-1C723C354B67"
+      }
+    },
+    {
+      "WFWorkflowActionIdentifier": "is.workflow.actions.url",
+      "WFWorkflowActionParameters": {
+        "WFURLActionURL": {
+          "Value": {
+            "string": "￼￼",
+            "attachmentsByRange": {
+              "{0, 1}": {
+                "Type": "ActionOutput",
+                "OutputUUID": "A31F08AB-4C6A-4A87-90ED-81B85D8280CC",
+                "OutputName": "Text"
+              },
+              "{1, 1}": {
+                "Type": "ActionOutput",
+                "OutputUUID": "DA49A209-81DD-4A4E-9F03-1C723C354B67",
+                "OutputName": "URL Encoded Text"
+              }
+            }
+          },
+          "WFSerializationType": "WFTextTokenString"
+        },
+        "UUID": "0BAE641B-66B7-4DA5-94A8-38EB5CA8A9AF"
+      }
+    },
+    {
+      "WFWorkflowActionIdentifier": "is.workflow.actions.openurl",
+      "WFWorkflowActionParameters": {
+        "WFInput": {
+          "Value": {
+            "Type": "ActionOutput",
+            "OutputUUID": "0BAE641B-66B7-4DA5-94A8-38EB5CA8A9AF",
+            "OutputName": "URL"
+          },
+          "WFSerializationType": "WFTextTokenAttachment"
+        }
+      }
+    }
+  ]
+}

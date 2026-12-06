@@ -12,62 +12,91 @@
     <img src="static/icon.png" alt="" width="40" height="40">
     <div>
       <h1>抖音下载</h1>
-      <div class="muted">分享抖音链接或在网页版点一下书签，无水印视频就会下载到 NAS</div>
+      <div class="muted">复制抖音作品链接，粘贴到这里，下载到 NAS。无需安装浏览器书签或插件。</div>
     </div>
   </header>
 
-  <section class="panel">
-    <h2>粘贴链接下载</h2>
-    <div class="share-row">
-      <input id="shareText" type="text" placeholder="粘贴抖音分享文案或链接" autocomplete="off">
+  <section class="panel" id="quickDownload" aria-labelledby="downloadHeading">
+    <h2 id="downloadHeading">粘贴链接，下载到 NAS</h2>
+    <p>在抖音点「分享 → 复制链接」，把链接或整段分享文案粘贴到下面。</p>
+    <label class="sr-only" for="shareText">抖音分享链接或文案</label>
+    <textarea id="shareText" rows="3" placeholder="粘贴抖音分享链接或整段文案" autocomplete="off"></textarea>
+    <div class="chips">
       <button class="btn" id="shareBtn">下载到 NAS</button>
+      <button class="btn ghost" id="pasteBtn">从剪贴板粘贴</button>
     </div>
-    <p class="muted" id="shareMsg">在抖音 App 里点「分享 → 复制链接」，粘贴到这里，NAS 会自动解析并下载无水印原片。</p>
-  </section>
-
-  <div class="tabs" role="tablist">
-    <button class="tab" data-tab="pc" role="tab">💻 电脑</button>
-    <button class="tab" data-tab="mobile" role="tab">📱 手机</button>
-  </div>
-
-  <section class="panel" data-panel="pc">
-    <h2>第一步：安装书签小工具</h2>
-    <p>把下面的按钮<b>拖到浏览器书签栏</b>（书签栏没显示时按 <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>）。</p>
-    <p><a class="btn bookmarklet" id="bm" href="#" onclick="alert('请把这个按钮拖到书签栏，而不是直接点击');return false;">⬇ 存到 NAS</a></p>
-    <details>
-      <summary>拖不动？手动添加书签</summary>
-      <p class="muted">新建一个书签，名称随意，网址粘贴下面的内容：</p>
-      <textarea class="bmText" readonly rows="3"></textarea>
-      <button class="btn ghost small copyBm">复制</button>
-    </details>
-    <h2>第二步：在抖音页面点书签</h2>
-    <p>用电脑浏览器打开 <a href="https://www.douyin.com" target="_blank" rel="noopener">www.douyin.com</a>，播放想要的视频，然后点书签栏里的 <b>存到 NAS</b>。首次使用请允许弹出窗口。</p>
+    <p class="muted" id="shareMsg" role="status" aria-live="polite">电脑和手机都可以直接粘贴；电脑也可按 Ctrl / ⌘ + Enter 提交。</p>
+    <div class="note" id="browserNotice" role="status" aria-live="polite">
+      <span id="browserMessage">正在检测下载环境…</span>
+      <button class="btn ghost small" id="checkBrowser">重新检测</button>
+      <a href="#browserHelp" id="browserHelpLink">环境说明</a>
+    </div>
+    <p><label><input type="checkbox" id="useCookie" checked> 使用已导入的抖音 Cookie（取消则匿名解析）</label></p>
     <p class="muted">保存位置：<code class="saveDir">…</code></p>
   </section>
 
-  <section class="panel" data-panel="mobile">
-    <p class="note warn" id="noChromium" hidden>NAS 上还没有安装 Chromium，暂时不能用分享链接下载。请用 SSH 登录飞牛执行 <code>sudo apt install chromium</code>，装好后刷新本页。</p>
-    <h2>iPhone：在抖音里分享给「存到NAS」</h2>
-    <p class="muted">需要手机和 NAS 在同一个局域网（比如连着家里的 Wi-Fi）。</p>
-    <h3>添加快捷指令（只需一次）</h3>
+  <section class="panel" id="gifPanel">
+    <h2>GIF 表情下载</h2>
+    <p>GIF 表情与实况图、视频动态封面分别识别。在抖音网页版对自己的表情选择「复制图片地址」，粘贴原始资源地址；不需要安装新插件。此入口不批量读取私信或收藏表情。</p>
+    <label for="gifUrl">抖音 GIF 表情资源地址（HTTPS 图片 CDN）</label>
+    <input id="gifUrl" type="url" autocomplete="off" spellcheck="false" placeholder="粘贴表情的原始图片地址，不要粘贴 Cookie">
+    <p><button class="btn" id="gifDownload">下载 GIF 表情</button></p>
+    <p class="muted" id="gifMsg" role="status" aria-live="polite">按文件实际内容验证 GIF；其他格式会明确报错，不会改后缀伪装成 GIF。</p>
+  </section>
+
+  <section class="panel" id="cookiePanel" aria-labelledby="cookieHeading">
+    <h2 id="cookieHeading">抖音 Cookie 与清晰度</h2>
+    <p>解析会从接口提供的多档视频中优先选择分辨率最高、同分辨率码率最高的地址。Cookie 可能帮助取得登录后可用的档位，但不会提高原文件画质，也不能保证拿到上传原片。</p>
+    <p id="cookieState" role="status" aria-live="polite">登录后读取 Cookie 状态…</p>
+    <p class="muted" id="cookieTransport"></p>
+    <label for="cookieInput">粘贴抖音网页的 Cookie 请求头或 Cookie JSON 数组（最多 32KB，仅 douyin.com）</label>
+    <textarea id="cookieInput" rows="3" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="只在这里粘贴，不要放进分享链接、截图或聊天"></textarea>
+    <div class="chips">
+      <button class="btn" id="importCookie">导入 / 替换 Cookie</button>
+      <button class="btn ghost" id="deleteCookie">删除 Cookie</button>
+      <button class="btn ghost" id="checkCookie">检查本地状态</button>
+      <a class="btn ghost" href="https://www.douyin.com/" target="_blank" rel="noopener noreferrer">打开抖音重新登录</a>
+      <button class="btn ghost" id="logout">退出应用</button>
+    </div>
+    <p class="muted">在自己的浏览器登录抖音后，从开发者工具 Network 中复制 douyin.com 请求的 Cookie，或导出该域 Cookie JSON。重新登录后需再次导入；本地检查不代表抖音接受登录态。Cookie 加密保存在 NAS 应用私有目录（密钥也在本机），不会返回明文。请只导入自己的账号；所有持有应用访问密钥的人都能使用此登录态下载。</p>
+  </section>
+
+  <section class="panel" id="iphoneSetup" aria-labelledby="iphoneHeading">
+    <h2 id="iphoneHeading">iPhone：导入「存到NAS」</h2>
+    <p>不用逐步创建快捷指令。用 Safari 打开本页，复制下方地址，再下载成品文件导入「快捷指令」。</p>
+    <div class="share-row">
+      <label class="sr-only" for="shortcutAddress">快捷指令配置地址</label>
+      <input id="shortcutAddress" class="shortcutAddress" type="text" readonly aria-label="快捷指令配置地址">
+      <button class="btn ghost" id="copyShortcutAddress">复制地址</button>
+    </div>
+    <p><a class="btn" id="shortcutDownload" href="api/shortcut" download="存到NAS.shortcut" hidden>下载成品快捷指令</a></p>
+    <p class="muted" id="shortcutStatus" role="status"></p>
     <ol>
-      <li>打开「快捷指令」App，点右上角 <b>+</b> 新建。</li>
-      <li>点底部的 <b>ⓘ</b>（详细信息），打开 <b>在共享表单中显示</b>，点完成。回到编辑页，把顶部「如果没有输入」改为 <b>获取剪贴板</b>。</li>
-      <li>添加操作 <b>获取 URL 内容</b>，网址填下面的地址；点「显示更多」，方法选 <b>POST</b>，请求体选 <b>JSON</b>，添加一个「文本」字段：键填 <b>text</b>，值选 <b>快捷指令输入</b>。
-        <div class="share-row"><input class="shareUrl" type="text" readonly value="…"><button class="btn ghost small copyUrl">复制地址</button></div>
-      </li>
-      <li>添加操作 <b>显示通知</b>，内容选 <b>URL 的内容</b>。</li>
-      <li>把名称改成 <b>存到NAS</b>，点完成。</li>
+      <li>打开下载的 <b>存到NAS.shortcut</b>（如显示文件预览，点「分享 → 快捷指令」），按提示添加；设置时粘贴刚复制的地址，只需一次。</li>
+      <li>在抖音的系统分享菜单选 <b>存到NAS</b>；也可以复制链接后直接运行它，没有分享输入时会读取剪贴板。</li>
     </ol>
-    <h3>下载视频</h3>
-    <ul>
-      <li>在抖音 App 里点 <b>分享</b>，在分享面板里找到 <b>更多</b>（系统分享），选 <b>存到NAS</b>。</li>
-      <li>分享面板里没有「更多」时：点 <b>复制链接</b>，再运行「存到NAS」（在快捷指令 App、主屏幕或小组件里都可以），它会自动读取剪贴板。</li>
-    </ul>
-    <p class="muted">几秒后会弹出通知「已加入下载：…」，NAS 在后台下载无水印原片。</p>
-    <h2>安卓及其他设备</h2>
-    <p>在抖音 App 里点 <b>分享 → 复制链接</b>，打开本页，粘贴到上面的「粘贴链接下载」框里，点 <b>下载到 NAS</b>。</p>
-    <p class="muted">保存位置：<code class="saveDir">…</code></p>
+    <p class="muted">运行后会打开 Safari 显示下载结果。使用局域网地址时，手机需和 NAS 在同一网络；使用飞牛远程入口时，Safari 需已登录该 NAS，并使用应用访问密钥登录本应用。会话到期会先显示应用登录页，登录后继续发送。首次使用请允许打开 NAS 页面。</p>
+  </section>
+
+  <section class="panel" id="optionalTools">
+    <details id="bookmarkHelp">
+      <summary>可选：电脑书签小工具（不影响上面的粘贴下载）</summary>
+      <p>想在抖音网页一键发送当前视频，可以把按钮<b>拖到浏览器书签栏</b>。书签栏没显示时按 <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>。</p>
+      <p><a class="btn bookmarklet" id="bm" href="#" onclick="alert('请把这个按钮拖到书签栏，而不是直接点击');return false;">⬇ 存到 NAS</a></p>
+      <details>
+        <summary>拖不动？手动添加书签</summary>
+        <p class="muted">新建一个书签，网址粘贴下面的内容：</p>
+        <textarea class="bmText" readonly rows="3" aria-label="书签代码"></textarea>
+        <button class="btn ghost small copyBm">复制</button>
+      </details>
+      <p>用电脑打开 <a href="https://www.douyin.com" target="_blank" rel="noopener">抖音网页版</a>，播放视频后点书签，首次请允许弹窗。获取播放器直链时无需 NAS 上的 Chromium；遇到 blob 播放或风控可能仍无法获取。</p>
+    </details>
+    <details id="browserHelp">
+      <summary>下载环境：Chromium 未就绪怎么办？</summary>
+      <p>粘贴链接与 iPhone 分享由 NAS 上的 Chromium 解析。应用会检测现有浏览器，也支持管理员指定路径或后续随包提供的适配运行环境。</p>
+      <p id="browserDetails" class="muted"></p>
+      <p>当前版本不会自动安装系统软件、申请提权或改系统动态库。运行环境缺失或不能启动时，请管理员确认 CPU 架构、系统库与部署方式；暂时可使用上面的电脑书签方式。</p>
+    </details>
   </section>
 
   <section class="panel">
@@ -80,10 +109,10 @@
 
   <section class="panel">
     <div class="panel-head">
-      <h2>已下载的视频</h2>
+      <h2>已下载的视频、图集与动图</h2>
       <button class="btn ghost small" id="refreshFiles">刷新</button>
     </div>
-    <ul class="list" id="files"><li class="empty">还没有视频</li></ul>
+    <ul class="list" id="files"><li class="empty">还没有下载内容</li></ul>
   </section>
 
   <section class="panel" id="settings">
@@ -94,7 +123,7 @@
       <button class="btn ghost" id="resetDirBtn">恢复默认</button>
     </div>
     <p class="muted" id="saveDirMsg"></p>
-    <p class="muted">如果应用还没有这个文件夹的权限，会跳到飞牛的授权页面确认（需要管理员）。修改只影响之后的下载，已下载的视频还留在原来的位置。</p>
+    <p class="muted">如果应用还没有这个文件夹的权限，会跳到飞牛的授权页面确认（需要管理员）。修改只影响之后的下载，已下载的视频、图集与动图还留在原来的位置。</p>
     <details>
       <summary>手动填写路径</summary>
       <div class="share-row">
@@ -107,7 +136,25 @@
 </main>
 
 <dialog id="player"><video controls autoplay playsinline></video><form method="dialog"><button class="btn">关闭</button></form></dialog>
+<dialog id="gallery" aria-labelledby="galleryTitle">
+  <h2 id="galleryTitle">图片预览</h2>
+  <img id="galleryImage" alt="">
+  <video id="galleryVideo" controls playsinline preload="metadata" hidden></video>
+  <p id="galleryRole" class="muted"></p>
+  <button class="btn ghost" id="galleryPair" hidden>播放配对短视频</button>
+  <p id="galleryError" class="msg-err" role="status" hidden>资源加载失败或浏览器不支持该格式，请下载原文件查看；文件可能已被删除。</p>
+  <div class="gallery-controls">
+    <button class="btn ghost" id="prevImage" aria-label="上一张">上一张</button>
+    <span id="galleryPosition" aria-live="polite"></span>
+    <button class="btn ghost" id="nextImage" aria-label="下一张">下一张</button>
+  </div>
+  <div class="gallery-controls">
+    <a class="btn ghost" id="downloadImage" download>下载当前资源</a>
+    <form method="dialog"><button class="btn">关闭媒体预览</button></form>
+  </div>
+</dialog>
 
+<script src="static/access-client.js"></script>
 <script>
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -139,32 +186,71 @@ document.querySelectorAll('.copyBm, .copyUrl').forEach((btn) => {
   };
 });
 
-// 电脑 / 手机说明切换，默认按设备选择，记住上次选择
-function showTab(name) {
-  document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === name));
-  document.querySelectorAll('[data-panel]').forEach((p) => { p.hidden = p.dataset.panel !== name; });
-  try { localStorage.setItem('tab', name); } catch (e) {}
+// The same paste-first workflow is shown on every device; optional tools stay collapsed.
+let browserReady = null;
+let submitting = false;
+function updateShareButton() { $('#shareBtn').disabled = submitting || browserReady === false; }
+async function loadSetup() {
+  const btn = $('#checkBrowser');
+  btn.disabled = true;
+  try {
+    const res = await apiFetch('api/setup');
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    browserReady = data.browser.ready;
+    $('#browserMessage').textContent = data.browser.message;
+    $('#browserNotice').className = 'note' + (browserReady ? '' : ' warn');
+    $('#browserDetails').textContent = [data.browser.platform + ' / ' + data.browser.arch, data.browser.version, data.browser.path].filter(Boolean).join(' · ');
+    $('#shortcutDownload').hidden = !data.shortcutAvailable;
+    $('#shortcutStatus').textContent = data.shortcutAvailable ? '成品文件已签名，可直接导入；不需要创建动作或填写 JSON。' : '成品文件缺失，请联系管理员更新安装包。';
+  } catch (e) {
+    $('#browserMessage').textContent = '下载环境检测失败，请检查 NAS 连接后重新检测。';
+  } finally {
+    btn.disabled = false;
+    updateShareButton();
+  }
 }
-document.querySelectorAll('.tab').forEach((t) => { t.onclick = () => showTab(t.dataset.tab); });
-let savedTab = null;
-try { savedTab = localStorage.getItem('tab'); } catch (e) {}
-showTab(savedTab || (/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ? 'mobile' : 'pc'));
+$('#checkBrowser').onclick = loadSetup;
+$('#browserHelpLink').onclick = () => { $('#browserHelp').open = true; };
+$('#shortcutAddress').value = new URL('add', new URL('.', location.href)).href + '?text=';
+$('#copyShortcutAddress').onclick = async () => {
+  const input = $('#shortcutAddress');
+  try {
+    if (!navigator.clipboard) throw new Error('no clipboard');
+    await navigator.clipboard.writeText(input.value);
+    $('#shortcutStatus').textContent = '地址已复制。导入快捷指令时粘贴这段地址。';
+  } catch (e) {
+    input.focus(); input.select();
+    $('#shortcutStatus').textContent = '请复制已选中的地址（电脑 Ctrl / ⌘ + C；手机长按选中后复制）。';
+  }
+};
+$('#pasteBtn').onclick = async () => {
+  const input = $('#shareText');
+  try {
+    if (!navigator.clipboard) throw new Error('no clipboard');
+    input.value = await navigator.clipboard.readText();
+    $('#shareMsg').textContent = input.value.trim() ? '已粘贴，点「下载到 NAS」即可。' : '剪贴板没有文字，请先在抖音复制链接。';
+  } catch (e) {
+    $('#shareMsg').textContent = '浏览器未允许读取剪贴板。请在输入框中按 Ctrl / ⌘ + V，手机长按后选「粘贴」。';
+  }
+  input.focus();
+};
 
 // 粘贴分享链接，由 NAS 解析并下载
 $('#shareBtn').onclick = async () => {
   const text = $('#shareText').value.trim();
   if (!text) { $('#shareText').focus(); return; }
-  const btn = $('#shareBtn');
   const msg = $('#shareMsg');
-  btn.disabled = true;
+  submitting = true;
+  updateShareButton();
   msg.className = 'muted';
   msg.textContent = '正在解析，大约需要几秒…';
   setTimeout(loadTasks, 300);
   try {
-    const data = await (await fetch('api/share?json=1', {
+    const data = await (await apiFetch('api/share?json=1', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({ text, useCookie: $('#useCookie').checked }),
     })).json();
     msg.textContent = data.message;
     msg.className = data.ok ? 'msg-ok' : 'msg-err';
@@ -173,32 +259,35 @@ $('#shareBtn').onclick = async () => {
     msg.textContent = '发送失败：' + e.message;
     msg.className = 'msg-err';
   }
-  btn.disabled = false;
+  submitting = false;
+  updateShareButton();
   loadTasks();
 };
-$('#shareText').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#shareBtn').click(); });
+$('#shareText').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); $('#shareBtn').click(); } });
 
 const STATUS = { resolving: '解析中', queued: '排队中', downloading: '下载中', done: '完成', error: '失败' };
 let lastDone = -1;
 
 async function loadTasks() {
   try {
-    const data = await (await fetch('api/tasks')).json();
+    const data = await (await apiFetch('api/tasks')).json();
     document.querySelectorAll('.saveDir').forEach((e) => { e.textContent = data.saveDir; });
-    document.querySelectorAll('.shareUrl').forEach((e) => { e.value = (data.shareUrls || [])[0] || '没有找到 NAS 的局域网地址'; });
-    $('#noChromium').hidden = data.chromium !== false;
     const ul = $('#tasks');
     if (!data.tasks.length) { ul.innerHTML = '<li class="empty">还没有任务</li>'; return; }
     ul.innerHTML = data.tasks.map((t) => {
+      const album = t.group || t.type === 'album';
+      const count = album ? `${t.completed || 0}/${t.itemCount || 0} 个文件 · ` : '';
       const pct = t.total ? Math.floor(t.received / t.total * 100) : 0;
       const sub = t.status === 'downloading'
-        ? (t.total ? `${pct}% · ${fmtSize(t.received)} / ${fmtSize(t.total)}` : fmtSize(t.received))
-        : t.status === 'error' ? esc(t.error) : t.status === 'done' ? esc(t.file) : '';
+        ? (album ? count + fmtSize(t.received) : t.total ? `${pct}% · ${fmtSize(t.received)} / ${fmtSize(t.total)}` : fmtSize(t.received))
+        : t.status === 'error' ? esc(t.error) : t.status === 'done' ? (album ? `${t.files?.length || 0} 个文件 · ${esc(t.albumDir)}` : esc(t.file)) : '';
       return `<li>
         <div class="main">
-          <div class="title">${esc(t.title)}</div>
+          <div class="title">${album ? '[' + esc(mediaLabel(t)) + '] ' : ''}${esc(t.title)}</div>
           <div class="muted">${t.author ? '@' + esc(t.author) + ' · ' : ''}${fmtTime(t.createdAt)}${sub ? ' · ' + sub : ''}</div>
-          ${t.status === 'downloading' ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ''}
+          ${t.selectedQuality ? `<div class="muted">已保存档位：${esc(t.selectedQuality.label)}${t.selectedQuality.bitRate ? ' · ' + (t.selectedQuality.bitRate / 1000000).toFixed(2) + ' Mbps' : ''}</div>` : ''}
+          ${t.qualityNotice ? `<div class="msg-err">${esc(t.qualityNotice)}</div>` : ''}
+          ${t.status === 'downloading' ? `<div class="bar"><i style="width:${album ? Math.floor((t.completed || 0) / t.itemCount * 100) : pct}%"></i></div>` : ''}
         </div>
         <span class="tag ${t.status}">${STATUS[t.status] || t.status}</span>
       </li>`;
@@ -208,42 +297,115 @@ async function loadTasks() {
   } catch (e) { /* 服务重启时忽略 */ }
 }
 
+let savedEntries = [];
+const mediaHref = name => 'files/' + encodeURIComponent(name);
 async function loadFiles() {
-  const data = await (await fetch('api/files')).json();
+  const data = await (await apiFetch('api/files')).json();
   const ul = $('#files');
   if (data.error) { ul.innerHTML = `<li class="empty msg-err">${esc(data.error)}</li>`; return; }
-  if (!data.files.length) { ul.innerHTML = '<li class="empty">还没有视频</li>'; return; }
-  ul.innerHTML = data.files.map((f) => {
-    const href = 'files/' + encodeURIComponent(f.name);
+  savedEntries = data.files;
+  if (!data.files.length) { ul.innerHTML = '<li class="empty">还没有下载内容</li>'; return; }
+  ul.innerHTML = data.files.map((f, index) => {
+    const album = f.type === 'album', image = f.type === 'image';
+    const href = mediaHref(f.name);
+    const firstImage = album && f.files.find(file => file.type === 'image');
+    const preview = firstImage ? mediaHref(firstImage.name) : image ? href : '';
+    const label = album ? mediaLabel(f) : f.role === 'gif' ? 'GIF 表情' : image ? '图片' : '视频';
     return `<li>
+      ${preview ? `<button class="thumbnail" data-gallery="${index}" aria-label="查看${album ? '图集' : '图片'}：${esc(f.name)}"><img src="${esc(preview)}" alt="${album ? '图集首图' : '图片缩略图'}" loading="lazy"></button>` : ''}
       <div class="main">
         <div class="title">${esc(f.name)}</div>
-        <div class="muted">${fmtSize(f.size)} · ${fmtTime(f.mtime)}</div>
+        <div class="muted">${album ? esc(label) + ' · ' + f.count + ' 个文件 · ' : ''}${f.incomplete ? '资源缺失，可重新提交下载 · ' : ''}${fmtSize(f.size)} · ${fmtTime(f.mtime)}</div>
       </div>
       <div class="actions">
-        <button class="btn ghost small" data-play="${esc(href)}">播放</button>
-        <a class="btn ghost small" href="${esc(href)}" download="${esc(f.name)}">下载</a>
-        <button class="btn ghost small danger" data-del="${esc(href)}">删除</button>
+        ${album || image ? `<button class="btn ghost small" data-gallery="${index}">${album ? '查看' + esc(label) : '查看图片'}</button>` : `<button class="btn ghost small" data-play="${esc(href)}">播放</button>`}
+        ${album ? '' : `<a class="btn ghost small" href="${esc(href)}" download="${esc(f.name)}">下载</a>`}
+        ${album ? `<button class="btn ghost small danger" data-delete-album="${esc(f.name)}">删除媒体组</button>` : `<button class="btn ghost small danger" data-del="${esc(href)}">删除</button>`}
       </div>
     </li>`;
   }).join('');
 }
 
+const ROLE_LABELS = { image: '静态图片', live_image: '实况图片', live_video: '实况配对短视频', video: '视频', dynamic_cover: '动态封面（原始资源）', gif: 'GIF 表情', animation: '动态图（非实况图）' };
+function mediaLabel(entry) {
+  const type = entry.mediaType || entry.type;
+  if (type === 'live_album') return '实况图集';
+  if (type === 'gif') return 'GIF 表情';
+  if (type === 'video' && (entry.group || entry.mediaKinds?.includes('dynamic_cover'))) return '视频与动态封面';
+  return entry.mediaKinds?.includes('gif') ? '图集与 GIF 表情' : entry.mediaKinds?.includes('animation') ? '动态图集' : '图集';
+}
+let galleryFiles = [], galleryIndex = 0;
+function renderImage() {
+  const f = galleryFiles[galleryIndex], video = f.type === 'video' || /\.mp4$/i.test(f.name);
+  const player = $('#galleryVideo');
+  player.pause(); player.removeAttribute('src'); player.load();
+  $('#galleryImage').removeAttribute('src');
+  $('#galleryImage').hidden = video; player.hidden = !video;
+  $('#galleryError').hidden = true;
+  if (video) player.src = mediaHref(f.name);
+  else { $('#galleryImage').alt = f.name.split('/').pop(); $('#galleryImage').src = mediaHref(f.name); }
+  $('#galleryRole').textContent = (ROLE_LABELS[f.role] || (video ? '视频' : '图片')) + (f.pair ? ' · 序号 ' + f.pair : '');
+  const pairedRole = f.role === 'live_image' ? 'live_video' : f.role === 'live_video' ? 'live_image' : null;
+  const pairIndex = pairedRole ? galleryFiles.findIndex(other => other.pair === f.pair && other.role === pairedRole) : -1;
+  $('#galleryPair').hidden = pairIndex < 0;
+  $('#galleryPair').textContent = video ? '查看配对图片' : '播放配对短视频';
+  $('#galleryPair').onclick = () => {
+    if (pairIndex < 0) return;
+    galleryIndex = pairIndex; renderImage();
+    if (galleryFiles[galleryIndex].role === 'live_video') player.play().catch(() => { $('#galleryRole').textContent += ' · 请点击视频播放键'; });
+  };
+  if (pairedRole && pairIndex < 0) $('#galleryRole').textContent += ' · 配对资源缺失，可重新提交下载';
+  $('#galleryPosition').textContent = `${galleryIndex + 1} / ${galleryFiles.length}`;
+  $('#prevImage').disabled = galleryIndex === 0;
+  $('#nextImage').disabled = galleryIndex === galleryFiles.length - 1;
+  $('#downloadImage').href = mediaHref(f.name);
+  $('#downloadImage').download = f.name.split('/').pop();
+}
+function openGallery(entry) {
+  galleryFiles = entry.type === 'album' ? entry.files : [entry];
+  if (!galleryFiles.length) return;
+  galleryIndex = 0;
+  $('#galleryTitle').textContent = entry.name;
+  renderImage();
+  $('#gallery').showModal();
+}
+function moveImage(step) {
+  const next = galleryIndex + step;
+  if (next < 0 || next >= galleryFiles.length) return;
+  galleryIndex = next; renderImage();
+}
+$('#prevImage').onclick = () => moveImage(-1);
+$('#nextImage').onclick = () => moveImage(1);
+$('#galleryVideo').onerror = () => { if (!$('#galleryVideo').hidden) $('#galleryError').hidden = false; };
+$('#galleryImage').onerror = () => { $('#galleryError').hidden = false; };
+$('#galleryImage').onload = () => { $('#galleryError').hidden = true; };
+$('#gallery').addEventListener('keydown', e => {
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); moveImage(e.key === 'ArrowLeft' ? -1 : 1); }
+});
+$('#gallery').addEventListener('close', () => { $('#galleryImage').removeAttribute('src'); const video = $('#galleryVideo'); video.pause(); video.removeAttribute('src'); video.load(); galleryFiles = []; });
 $('#files').addEventListener('click', async (e) => {
-  const play = e.target.dataset.play, del = e.target.dataset.del;
+  const action = e.target.closest('[data-play],[data-gallery],[data-del],[data-delete-album]');
+  if (!action) return;
+  const { play, gallery, del, deleteAlbum } = action.dataset;
   if (play) {
     const dlg = $('#player');
     dlg.querySelector('video').src = play;
     dlg.showModal();
   }
-  if (del && confirm('确定删除这个视频文件？')) {
-    await fetch(del, { method: 'DELETE' });
-    loadFiles();
+  if (gallery != null) openGallery(savedEntries[Number(gallery)]);
+  if ((del || deleteAlbum) && confirm(deleteAlbum ? '确定删除这组已下载的图片、配对视频和动态封面？' : '确定删除这个文件？')) {
+    try {
+      const res = await apiFetch(deleteAlbum ? 'api/albums/' + encodeURIComponent(deleteAlbum) : del, { method: 'DELETE' });
+      const result = await res.json();
+      if (!res.ok) throw new Error(result.error || '删除失败');
+      if (result.message?.includes('保留')) alert(result.message);
+      loadFiles();
+    } catch (err) { alert(err.message); }
   }
 });
 $('#player').addEventListener('close', () => { const v = $('#player video'); v.pause(); v.removeAttribute('src'); v.load(); });
 $('#refreshFiles').onclick = loadFiles;
-$('#clearTasks').onclick = async () => { await fetch('api/tasks/clear', { method: 'POST' }); loadTasks(); };
+$('#clearTasks').onclick = async () => { await apiFetch('api/tasks/clear', { method: 'POST' }); loadTasks(); };
 
 // 保存位置：借助飞牛的 App Auth 跳转页面（同 @trimjs/web-app 的 openAppAuth）选择文件夹。
 // 1. pick-file 只负责选文件夹（已授权的文件夹也能选）；
@@ -256,7 +418,7 @@ function renderSettings(s) {
   document.querySelectorAll('.saveDir').forEach((e) => { e.textContent = s.saveDir; });
 }
 async function loadSettings() {
-  try { renderSettings(await (await fetch('api/settings')).json()); } catch (e) {}
+  try { renderSettings(await (await apiFetch('api/settings')).json()); } catch (e) {}
 }
 function showDirMsg(ok, text) {
   const msg = $('#saveDirMsg');
@@ -279,7 +441,7 @@ function gotoAppAuth(route, params, pending) {
 async function saveSettings(dir, authorize) {
   showDirMsg(null, '正在检查文件夹…');
   try {
-    const res = await fetch('api/settings', {
+    const res = await apiFetch('api/settings', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ saveDir: dir }),
@@ -330,10 +492,49 @@ $('#resetDirBtn').onclick = () => saveSettings('', false);
 $('#saveDirBtn').onclick = () => saveSettings($('#saveDirInput').value.trim(), true);
 $('#saveDirInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#saveDirBtn').click(); });
 
-loadSettings();
-loadTasks();
-loadFiles();
-setInterval(loadTasks, 1500);
+$('#gifDownload').onclick = async () => {
+  const input = $('#gifUrl'), url = input.value.trim(), button = $('#gifDownload');
+  if (!url) { input.focus(); return; }
+  input.value = ''; button.disabled = true;
+  try {
+    const response = await apiFetch('api/gif', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || '提交失败');
+    $('#gifMsg').textContent = data.duplicate ? '这个表情已在下载列表中' : '已提交，按原始 GIF 文件验证并保存；请查看任务结果';
+    loadTasks();
+  } catch (e) { $('#gifMsg').textContent = e.message || '提交失败'; }
+  finally { button.disabled = false; }
+};
+const cookieStates = { none: '未导入，使用匿名解析', unverified: '已导入，登录态尚未验证', used_unverified: '已用于解析（不代表登录态一直有效）', expired: '已过期，请重新登录并替换', needs_login: '抖音要求重新登录，请替换', unreadable: '保存文件无法解密，请重新导入' };
+async function loadCookie() {
+  const response = await apiFetch('api/cookie');
+  const state = await response.json();
+  $('#cookieState').textContent = (cookieStates[state.state] || '状态未知') + (state.configured ? ` · ${state.count} 条 Cookie` : '') + (state.configured && !state.hasLoginCookie ? ' · 未识别到常见登录 Cookie，可能只有匿名信息' : '');
+  $('#cookieTransport').textContent = accessCookieTransport ? '当前入口允许管理 Cookie。' : '当前为明文网络入口，请从 NAS HTTPS 应用入口导入或删除 Cookie。';
+  $('#importCookie').disabled = $('#deleteCookie').disabled = !accessCookieTransport;
+}
+$('#importCookie').onclick = async () => {
+  const value = $('#cookieInput').value;
+  $('#cookieInput').value = '';
+  try {
+    const response = await apiFetch('api/cookie', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cookie: value }) });
+    const state = await response.json();
+    if (!response.ok) throw new Error(state.error);
+    await loadCookie();
+  } catch (e) { $('#cookieState').textContent = e.message || '导入失败'; }
+};
+$('#deleteCookie').onclick = async () => {
+  if (!confirm('删除 NAS 保存的抖音 Cookie？已在解析的任务仍可能使用旧登录态；如需撤销该登录，请在抖音退出设备。')) return;
+  const response = await apiFetch('api/cookie', { method: 'DELETE' });
+  if (response.ok) await loadCookie();
+  else $('#cookieState').textContent = (await response.json()).error;
+};
+$('#checkCookie').onclick = loadCookie;
+$('#logout').onclick = async () => { await apiFetch('api/auth/logout', { method: 'POST' }); location.reload(); };
+ensureAccess().then(() => {
+  loadSetup(); loadSettings(); loadTasks(); loadFiles(); loadCookie();
+  setInterval(loadTasks, 1500);
+});
 </script>
 </body>
 </html>

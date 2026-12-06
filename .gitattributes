@@ -2,3 +2,4 @@
 * text=auto eol=lf
 *.png binary
 *.PNG binary
+app/www/shortcuts/*.shortcut binary
