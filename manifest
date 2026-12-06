@@ -1,5 +1,5 @@
 appname=DouyinDL
-version=1.1.1
+version=1.1.2
 display_name=抖音下载
 desc=复制抖音作品链接下载到 NAS，支持静态图集、Cookie 登录态与高清择优、实况图片配对视频和原始动图预览。
 source=thirdparty
@@ -12,4 +12,4 @@ desktop_applaunchname=DouyinDL.Application
 service_port=8866
 checkport=true
 ctl_stop=true
-changelog=1.1.1：1）去掉应用访问密钥登录，8866 打开即用，iPhone 分享接收页直接发送，保留全部下载功能及 Cookie 隐私规则；2）新增微信打赏，收款码内置到应用，页面底部可展开扫码和保存原图，不使用热链。
+changelog=1.1.2：1）动态封面降级：封面无效时保留有效主视频并明确提示，实况配对资源继续保证完整，失败清理同步清除已保存档位；2）界面简化：首屏保留粘贴下载、任务和已下载，其余功能默认折叠，保留全部功能并完善 CGI、网络及接口错误提示。
