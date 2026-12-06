@@ -1,12 +1,14 @@
 # 抖音下载（飞牛 fnOS 原生应用）
 
+当前版本：**1.1.0**。四项功能更新见 [更新日志](CHANGELOG.md)。
+
 复制抖音分享链接，在管理页粘贴即可下载到飞牛 NAS；普通使用不需要浏览器插件或书签。iPhone 可直接导入成品「存到NAS」快捷指令。电脑书签保留为可选入口。
 
 ## 默认流程
 
 打开「抖音下载」→ 使用应用访问密钥登录 → 在抖音点「分享 → 复制链接」→ 粘贴文案或链接 →「下载到 NAS」。
 
-- 页面首屏显示 NAS 的 Chromium 检测结果，支持重新检测。粘贴链接和 iPhone 分享仍需 NAS 上有可运行的 Chromium；本分支不自动安装系统软件。
+- 页面首屏显示 NAS 的 Chromium 检测结果，支持重新检测。粘贴链接和 iPhone 分享仍需 NAS 上有可运行的 Chromium；本版本不自动安装系统软件。
 - 解析器通过 Chromium 打开作品页，截取浏览器自己发出的详情接口响应，再由 NAS 下载视频。
 - 电脑书签在「可选」折叠区，适合从网页版直接发送播放器地址；不再是普通使用的安装步骤。
 - 飞牛桌面入口 `/cgi/ThirdParty/DouyinDL/index.cgi/` 转发到 8866。本应用另有独立鉴权，不将 NAS Header 或本机请求当作已登录。局域网可直接访问 `http://NAS地址:8866/`，但 Cookie 导入/删除要求 NAS HTTPS 入口（本机开发回环地址除外）。
@@ -77,7 +79,7 @@ python3 tools/build-shortcut.py --verify-signed .shortcut-build/signed.shortcut
 
 ### Chromium 环境
 
-本分支支持检测现有系统浏览器、管理员 `CHROMIUM` 路径和未来随包的 `app/browser` 运行环境，不执行 apt、不提权、不下载浏览器。独立 runtime / 随包部署的决策和真机检查见 [部署方案](docs/chromium-runtime-plan.md)。
+本版本支持检测现有系统浏览器、管理员 `CHROMIUM` 路径和未来随包的 `app/browser` 运行环境，不执行 apt、不提权、不下载浏览器。独立 runtime / 随包部署的决策和真机检查见 [部署方案](docs/chromium-runtime-plan.md)。
 
 `/api/share` 仅接受已鉴权的 POST（JSON、表单或纯文本），默认返回纯文本，加 `?json=1` 返回 JSON。GET 不再创建任务；分享页 `/add?text=...` 登录后再 POST。不要在 URL 中传访问密钥或 Cookie。新接收页 `/add?text=...` 与旧书签 `/add?url=...` 均支持。
 
@@ -105,7 +107,7 @@ python3 tools/build-shortcut.py --verify-signed .shortcut-build/signed.shortcut
 
 ## 回归验证
 
-原仓库无测试。本分支新增 Node.js 标准库测试，不需要 npm 依赖：
+原仓库无测试。本版本新增 Node.js 标准库测试，不需要 npm 依赖：
 
 ```bash
 node --test tests/*.test.cjs
@@ -127,7 +129,7 @@ HTTP 集成测试只替换抖音外部取流，实际运行链接 ID 解析、HT
 - 文件列表显示图集封面和张数，点击「查看图集」可按顺序翻页、用左右方向键切换、下载当前图片；支持删除整组资源。新下载媒体组通过索引仅删除登记过的资源，目录中额外添加的其他文件会保留；没有索引的旧图集沿用按图片文件识别的兼容逻辑。
 - 原 MP4、旧历史记录、播放、Range 和旧书签入口继续兼容；文件服务支持图片/MP4 MIME 和受限的单层媒体组路径，拒绝路径穿越、隐藏暂存及符号链接。
 
-图集仍受抖音风控、作品可见性和 CDN 地址时效影响。本分支的测试使用真实小图片与本地 HTTP，外部作品详情使用接口结构夹具，不声称已通过登录账号或 fnOS 真机验收。
+图集仍受抖音风控、作品可见性和 CDN 地址时效影响。本版本的测试使用真实小图片与本地 HTTP，外部作品详情使用接口结构夹具，不声称已通过登录账号或 fnOS 真机验收。
 
 ## 实况图、动态封面、GIF 表情（分别检测）
 

@@ -1,7 +1,7 @@
 appname=DouyinDL
-version=1.0.5
+version=1.1.0
 display_name=抖音下载
-desc=配合浏览器书签小工具，在抖音网页版点一下即可把当前视频（无水印）下载到 NAS 共享目录。
+desc=复制抖音作品链接下载到 NAS，支持静态图集、Cookie 登录态与高清择优、实况图片配对视频和原始动图预览。
 source=thirdparty
 platform=all
 maintainer=DouyinDL
@@ -12,4 +12,4 @@ desktop_applaunchname=DouyinDL.Application
 service_port=8866
 checkport=true
 ctl_stop=true
-changelog=新增分享链接下载：iPhone 在抖音里分享给快捷指令「存到NAS」即可下载，管理页可直接粘贴链接下载（需要 NAS 上安装 Chromium）；保存位置可以自定义。
+changelog=1.1.0：1）简化安装与使用，默认粘贴链接下载，iPhone 提供已签名成品快捷指令；2）支持静态图集顺序下载、多文件保存和图片预览；3）新增 Cookie 加密管理与应用鉴权，按分辨率和码率择优，支持失效提示和降级；4）支持实况图片及配对 MP4、原始动态封面和独立 GIF 表情下载，分别检测并复用媒体组预览。
