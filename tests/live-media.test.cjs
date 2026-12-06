@@ -41,7 +41,7 @@ test('container detection recognizes valid multi-frame GIF, APNG and WebP; tiny 
  for(const b of [Buffer.from('<html>expired</html>'),motion.mp4.subarray(0,30),noVideo]){fs.writeFileSync(file,b);assert.throws(()=>inspectMp4(file));}
 });
 
-test('mixed live album saves same-number pairs in order, retains all bytes and preview roles, supports authenticated MP4 Range',async t=>{
+test('mixed live album saves same-number pairs in order, retains all bytes and preview roles, supports direct MP4 Range',async t=>{
  const bodies={'/1':still.png,'/2':still.jpg,'/motion':motion.mp4,'/3':still.webp};
  const source=await cdn(t,(req,res)=>respond(res,bodies[req.url]));
  const detail={images:[photo(source.base+'/1'),{...photo(source.base+'/2'),video:video(source.base+'/motion')},photo(source.base+'/3')]};
@@ -52,7 +52,7 @@ test('mixed live album saves same-number pairs in order, retains all bytes and p
  for(const [i,key]of Object.keys(bodies).entries())assert.deepEqual(fs.readFileSync(path.join(dir,'videos',done.files[i])),bodies[key]);
  const entries=await listing(base);assert.equal(entries[0].mediaType,'live_album');assert.equal(entries[0].files[1].pair,entries[0].files[2].pair);
  const response=await fetch(resource(base,done.files[2]),{headers:{Range:'bytes=0-11'}});assert.equal(response.status,206);assert.equal(response.headers.get('content-type'),'video/mp4');assert.deepEqual(Buffer.from(await response.arrayBuffer()),motion.mp4.subarray(0,12));
- assert.equal((await global.fetch(resource(base,done.files[2]))).status,401);
+ assert.equal((await global.fetch(resource(base,done.files[2]))).status,200);
  assert.equal((await submit(base)).body.duplicate,true);
 });
 
@@ -101,11 +101,11 @@ test('GIF in an album is independently identified by bytes, while animated WebP 
  assert.deepEqual(done.files.map(n=>path.basename(n)),['001.gif','002.webp']);assert.deepEqual(fs.readFileSync(path.join(dir,'videos',done.files[0])),motion.gif);
 });
 
-test('standalone GIF endpoint needs authentication and CSRF and accepts only the raw GIF, without exposing source URL',async t=>{
+test('standalone GIF endpoint works without login and accepts only the raw GIF, without exposing source URL',async t=>{
  const source=await cdn(t,(req,res)=>respond(res,motion.gif,'image/gif'));
- const {base,dir,cookie}=await startServer(t,{gifOrigin:source.base});const url='https://p3.douyinpic.com/emoticon-sign/token?signature=private-gif-url';
- assert.equal((await global.fetch(base+'/api/gif',{method:'POST',body:JSON.stringify({url})})).status,401);
- assert.equal((await global.fetch(base+'/api/gif',{method:'POST',headers:{Cookie:cookie},body:JSON.stringify({url})})).status,403);
+ const {base,dir}=await startServer(t,{gifOrigin:source.base});const url='https://p3.douyinpic.com/emoticon-sign/token?signature=private-gif-url';
+ assert.equal((await global.fetch(base+'/api/gif',{method:'POST',body:JSON.stringify({url})})).status,200);
+ assert.equal((await global.fetch(base+'/api/gif',{method:'POST',headers:{Cookie:'douyindl_session=old-unused-session'},body:JSON.stringify({url})})).status,200);
  const request=()=>fetch(base+'/api/gif',{method:'POST',body:JSON.stringify({url})});
  assert.equal((await request()).status,200);const done=await settled(base);assert.equal(done.status,'done',done.error);assert.equal(done.type,'gif');assert.deepEqual(done.mediaKinds,['gif']);assert.equal(JSON.stringify(done).includes('private-gif-url'),false);assert.equal(JSON.stringify(done).includes('https://p3'),false);
  assert.deepEqual(fs.readFileSync(path.join(dir,'videos',done.files[0])),motion.gif);assert.equal((await(await request()).json()).duplicate,true);

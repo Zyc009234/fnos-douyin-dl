@@ -1,17 +1,17 @@
 # 抖音下载（飞牛 fnOS 原生应用）
 
-当前版本：**1.1.0**。四项功能更新见 [更新日志](CHANGELOG.md)。
+当前版本：**1.1.0**。当前分支包含尚未发布的免登录修改，四项下载功能保留；变更见 [更新日志](CHANGELOG.md)。
 
 复制抖音分享链接，在管理页粘贴即可下载到飞牛 NAS；普通使用不需要浏览器插件或书签。iPhone 可直接导入成品「存到NAS」快捷指令。电脑书签保留为可选入口。
 
 ## 默认流程
 
-打开「抖音下载」→ 使用应用访问密钥登录 → 在抖音点「分享 → 复制链接」→ 粘贴文案或链接 →「下载到 NAS」。
+打开「抖音下载」→ 在抖音点「分享 → 复制链接」→ 粘贴文案或链接 →「下载到 NAS」。
 
 - 页面首屏显示 NAS 的 Chromium 检测结果，支持重新检测。粘贴链接和 iPhone 分享仍需 NAS 上有可运行的 Chromium；本版本不自动安装系统软件。
 - 解析器通过 Chromium 打开作品页，截取浏览器自己发出的详情接口响应，再由 NAS 下载视频。
 - 电脑书签在「可选」折叠区，适合从网页版直接发送播放器地址；不再是普通使用的安装步骤。
-- 飞牛桌面入口 `/cgi/ThirdParty/DouyinDL/index.cgi/` 转发到 8866。本应用另有独立鉴权，不将 NAS Header 或本机请求当作已登录。局域网可直接访问 `http://NAS地址:8866/`，但 Cookie 导入/删除要求 NAS HTTPS 入口（本机开发回环地址除外）。
+- 飞牛桌面入口 `/cgi/ThirdParty/DouyinDL/index.cgi/` 转发到 8866。本应用不额外要求登录。局域网可直接访问 `http://NAS地址:8866/`，但 Cookie 导入/删除要求 NAS HTTPS 入口（本机开发回环地址除外）。
 - 优先选择接口中分辨率最高、同分辨率码率最高的地址；备用地址、降级和一次过期地址刷新见下文。
 
 ## 目录
@@ -44,7 +44,7 @@ bash tools/fix-perms.sh DouyinDL.fpk
 ## 安装与使用
 
 1. 应用中心安装应用（手动安装时选择 FPK，依赖 Node.js v22）。
-2. 打开应用，用管理员提供的应用访问密钥登录后，首屏检测下载环境。已就绪时直接粘贴链接并下载，无需安装书签。
+2. 打开应用即显示管理页并检测下载环境，无需应用访问密钥。已就绪时直接粘贴链接并下载，无需安装书签。
 3. 未就绪时可以重新检测，或展开环境说明交给管理员确认部署；电脑书签直链方式仍可尝试。
 4. 默认保存到共享目录 `DouyinDL/videos`，可在页面里播放、下载或删除。
 5. 要改变保存目录，从飞牛桌面打开应用，在「保存位置」点「选择文件夹」，按飞牛的选择/授权页面确认（需要管理员授权读写）；旧文件仍留在旧目录。
@@ -55,7 +55,7 @@ bash tools/fix-perms.sh DouyinDL.fpk
 
 之后在抖音系统分享菜单选择「存到NAS」；也可以复制链接后直接运行，无分享输入时读取剪贴板。快捷指令只把共享文字 URL 编码后打开本机配置的 NAS 接收页，页面 POST 到既有分享接口并显示结果。不会上传 Cookie，也不联系第三方解析服务。
 
-局域网地址要求手机与 NAS 同网；飞牛远程入口要求 Safari 已登录 NAS，并完成本应用访问密钥登录。应用会话到期时，接收页先登录再继续发送，不把密钥放进快捷指令或 URL。旧版直接 POST `/api/share` 的快捷指令需新增 `Authorization: Bearer <应用访问密钥>` Header；不能继续匿名调用。现成 Safari 快捷指令文件无需重新导入或签名。iPhone 真机导入与首次系统权限提示需发布前验收。
+局域网地址要求手机与 NAS 同网；飞牛远程入口仍受 NAS 自身登录控制。本应用不再另行登录：Safari 接收页打开后直接 POST 分享内容。旧版直接 POST `/api/share` 的快捷指令也无需 Authorization Header。成品快捷指令本体只负责打开接收页，登录等待原在网页中；现有成品无需重新导入或签名。iPhone 真机导入与首次系统权限提示需发布前验收。
 
 ### 开发者：更新成品快捷指令
 
@@ -81,21 +81,21 @@ python3 tools/build-shortcut.py --verify-signed .shortcut-build/signed.shortcut
 
 本版本支持检测现有系统浏览器、管理员 `CHROMIUM` 路径和未来随包的 `app/browser` 运行环境，不执行 apt、不提权、不下载浏览器。独立 runtime / 随包部署的决策和真机检查见 [部署方案](docs/chromium-runtime-plan.md)。
 
-`/api/share` 仅接受已鉴权的 POST（JSON、表单或纯文本），默认返回纯文本，加 `?json=1` 返回 JSON。GET 不再创建任务；分享页 `/add?text=...` 登录后再 POST。不要在 URL 中传访问密钥或 Cookie。新接收页 `/add?text=...` 与旧书签 `/add?url=...` 均支持。
+`/api/share` 接受无需登录的 POST（JSON、表单或纯文本），默认返回纯文本，加 `?json=1` 返回 JSON。GET 不创建任务；分享页 `/add?text=...` 打开后直接 POST。不要在 URL 中传抖音 Cookie。新接收页 `/add?text=...` 与旧书签 `/add?url=...` 均支持。
 
-## 访问保护与 Cookie 管理
+## 直接访问与 Cookie 管理
 
-首次启动会在 **`TRIM_PKGVAR/access-key.txt`** 生成随机访问密钥（fnOS 通常为 `/var/apps/DouyinDL/var/access-key.txt`），文件权限 0600。管理员在 NAS 上读取后私下交给使用者；不通过未登录接口返回，不写日志。可在启动环境设置至少 24 字符的 `DOUYINDL_ACCESS_KEY` 替代文件。重置时停服务、更换环境变量或删除访问密钥文件，再启动；所有旧应用会话会失效。不要把应用私有目录设为下载目录或公开共享，不要提交其中的密钥和 Cookie 文件。
+打开 `http://NAS地址:8866/` 即可使用下载、任务、文件、设置及预览，无需应用访问密钥、会话或 Authorization Header。应用不再生成/读取 `access-key.txt`，也不使用 `DOUYINDL_ACCESS_KEY` 环境变量；升级前已有的文件会保留但不再生效，无需手工删除。能连接服务的设备可使用和管理这些功能。
 
-- HTML/静态资源与 POST 登录接口公开；下载、任务、设置、文件/图片预览及 Cookie 接口全部鉴权。会话 8 小时过期，HttpOnly、SameSite=Strict，HTTPS 时加 Secure；写接口需要 CSRF Token 并校验 Origin。登录连续错误会限流。访问密钥不会保存在 localStorage 或 URL。
-- CGI 只转发应用会话，不转发 NAS Cookie，不信任 `X-Trim-*`、`X-Forwarded-*` 或客户端 HTTPS 标志。私有 bridge key 仅用于证明 CGI 提供的传输元数据，不能代替登录。HTTPS 根据 CGI 的 `HTTPS`/`REQUEST_SCHEME` 判断；若 NAS 反向代理未提供可信的 HTTPS 环境变量，Cookie 管理会拒绝操作，应由管理员修正入口配置，不能通过浏览器 Header 绕过。
+- 旧的 `/api/auth/login`、`/api/auth/session`、`/api/auth/logout` 及登录弹窗已移除。写接口保留已有的同源 Origin 检查，普通同源页面和无 Origin 的客户端无需 CSRF Token；GET 不创建下载任务。
+- CGI 不转发 NAS Cookie、旧应用会话、Authorization 或 CSRF Header。私有 bridge key 只用于验证 CGI 提供的 HTTPS 传输信息，不是应用登录密钥。Cookie 的原有 HTTPS 导入/删除限制保留：基于 CGI 的 `HTTPS`/`REQUEST_SCHEME` 判断，不能通过客户端 Header 冒充；本机开发回环地址可调试。8866 普通下载和管理不要求 HTTPS 或登录。
 - 管理页「抖音 Cookie 与清晰度」可导入、替换、查看本地状态、删除。仅接受 douyin.com 及子域的请求头字符串，或常见浏览器 JSON 数组（`name/value/domain/path/expirationDate`，时间为 Unix 秒）；最大 32KB / 128 条。纯请求头不带有效期，不能凭导入成功推定未过期。
-- 在自己的浏览器登录抖音，开发者工具 Network 里找到 douyin.com 请求的 Cookie 并复制，或导出该域 JSON；只粘贴到受保护的导入框。不要把 Cookie 发到聊天、截图、分享 URL 或日志。导入后输入框立即清空，不回显 Cookie。
+- 在自己的浏览器登录抖音，开发者工具 Network 里找到 douyin.com 请求的 Cookie 并复制，或导出该域 JSON；通过 NAS HTTPS 入口粘贴到导入框。不要把 Cookie 发到聊天、截图、分享 URL 或日志。导入后输入框立即清空，不回显 Cookie。
 - 数据使用 AES-256-GCM 保存为私有目录的 `cookies.enc.json`，密钥 `cookie-encryption.key` 也只在本机（均为 0600）。这是静态加密，不能防止 NAS 管理员或已取得同一系统账号的人读取。备份/迁移时两者同属敏感数据。
 - Cookie 只通过 CDP 注入新建的 0700 临时 Chromium 配置目录、仅作用于抖音域；解析结束清理浏览器和目录。不加到浏览器命令行，不转发给媒体 CDN 或重定向目标，不写任务/历史/API 返回。不长期保存浏览器 profile。
 - 「检查本地状态」只检查本地记录和已知到期时间；公共作品解析成功仍显示“已用于解析，登录态未持续验证”，不假装在线验活。明确的登录要求会标记需重新登录；风控/验证码或 CDN 403 不能证明 Cookie 失效。点击「打开抖音重新登录」在自己的浏览器登录后，再导入新 Cookie。没有账号密码登录或代过验证码功能。
 - 失效时不会悄悄改用匿名状态；可以更新 Cookie，或在粘贴区取消「使用已导入的 Cookie」明确匿名重试。删除只移除 NAS 保存值，已在解析的任务可能仍使用旧快照；要撤销登录需同时在抖音退出设备。新导入的 Cookie 不会被旧任务的失败回调覆盖。
-- 应用只有一个管理员共享权限等级：所有拿到访问密钥的人都能使用、替换或删除该登录态，也能管理保存文件。不要将密钥发给不可信的人。
+- 应用不再做用户身份区分；能连接服务的设备均可使用、替换或删除导入的抖音登录态，也可管理保存文件。
 
 ## 高清选择与降级
 
@@ -103,7 +103,7 @@ python3 tools/build-shortcut.py --verify-signed .shortcut-build/signed.shortcut
 
 下载优先尝试最高档的所有备用地址，然后尝试下一档，任务显示实际保存的尺寸、码率及降级提示。HTML/JSON 响应、空文件或中断流不当成成功，清理本次临时文件。全部地址失败且出现 401/403/410 时，最多重新解析一次取得新签名地址，然后停止重试；CDN 错误本身不触发“登录过期”标记。已保存成功的任务不会因后来更换 Cookie 自动重下，需先清理历史再提交。
 
-**Cookie 只能影响接口提供的登录后可用档位，不会提高原文件画质，也不能保证得到上传原片。** 抖音可见性、风控、接口字段变化、CDN 访问策略仍可能导致无高清或无法下载；不绕过付费/私密权限限制。Cookie 和访问保护同时用于下文的实况图、动态封面和 GIF 下载。
+**Cookie 只能影响接口提供的登录后可用档位，不会提高原文件画质，也不能保证得到上传原片。** 抖音可见性、风控、接口字段变化、CDN 访问策略仍可能导致无高清或无法下载；不绕过付费/私密权限限制。Cookie 功能同样用于下文的实况图、动态封面和 GIF 下载。
 
 ## 回归验证
 
@@ -136,9 +136,9 @@ HTTP 集成测试只替换抖音外部取流，实际运行链接 ID 解析、HT
 - **实况图**：识别 `images[i].video.play_addr`（兼容 `image_post_info.images`），沿用高清候选排序。带实况标记但缺少有效动轨时明确失败。静态图与短视频分别保存为 `实况_作者_标题_ID/001.jpg` + `001.mp4`，混合图集保留每张的顺序和同号配对关系。不会用动态封面替代实况短视频，不丢弃静态图片。这里保存的是文件配对，不生成苹果系统相册专用的 Live Photo 元数据。
 - **动态封面**：只从专用 `video.animated_cover` / `video.dynamic_cover` 取地址，与主视频放在 `视频_作者_标题_ID/001.mp4` + `cover.webp`（或真实 `.gif`、`.png`、`.mp4`）中。必须验证为动画/视频容器；静态封面不能冒充。原始字节直接保存，不抽第一帧，不转码；没有提供专用资源时不臆造地址。
 - **GIF 表情**：独立入口粘贴抖音图片 CDN 的 HTTPS 原始资源地址（网页对表情右键「复制图片地址」）。实际验证 GIF 数据块、帧和结束标记，保存到 `表情_.../001.gif`；图集中实际返回的 GIF 也会标成 `gif`。动态封面即使文件格式为 GIF，角色仍是 `dynamic_cover`；普通动画 WebP/APNG 标为 `animation`，不会混称 GIF 表情或实况图。单独 GIF 入口对非 GIF 明确失败，不改后缀伪装、不替换成静态图。
-- 不自动枚举私信/收藏表情列表，不新增登录接口或第三方解析服务。GIF 直链入口只接受 douyinpic.com、byteimg.com、pstatp.com、douyincdn.com 域及其子域，逐次检查重定向，拒绝其他域、明文 HTTP、用户密码及 Cookie 参数。下载所有资源时都不转发抖音 Cookie 或应用访问密钥。
+- 不自动枚举私信/收藏表情列表，不新增登录接口或第三方解析服务。GIF 直链入口只接受 douyinpic.com、byteimg.com、pstatp.com、douyincdn.com 域及其子域，逐次检查重定向，拒绝其他域、明文 HTTP、用户密码及 Cookie 参数。下载所有资源时都不转发抖音 Cookie 或 NAS 的凭据。
 - 图集、实况、视频加动态封面、GIF 复用同一任务队列和隐藏暂存目录。全部资源验证成功才一次性发布；失败清理本次媒体组。配对资源/封面缺失不会报告完整成功。可过期作品资源最多重新解析一次；独立 GIF 直链过期需重新复制地址。图片/动态封面单文件上限 64MB。
-- 媒体组 `.media.json` 仅保存相对文件名、类型、配对号、动画格式；不存 CDN URL、Cookie 或访问密钥，HTTP 不允许读取此隐藏文件。预览/重启后按索引恢复角色；索引损坏时不猜测类型。删除后缺一半会标记资源缺失并允许重新下载。
+- 媒体组 `.media.json` 仅保存相对文件名、类型、配对号、动画格式；不存 CDN URL 或 Cookie，HTTP 不允许读取此隐藏文件。预览/重启后按索引恢复角色；索引损坏时不猜测类型。删除后缺一半会标记资源缺失并允许重新下载。
 - 预览复用图集弹窗：逐个查看图片/动图和视频，显示独立类型、序号、资源数量，实况图可直接切换配对图片/短视频，也可下载当前原文件。关闭时停止视频并释放资源；不支持的浏览器格式会提示下载原文件。
 
 字段参考为公开实现的接口观察，不能视为抖音稳定 API 承诺：[实况字段说明](https://github.com/ucmao/media-parser/blob/main/docs/parsers/douyin.md)、[视频字段模型](https://pkg.go.dev/github.com/nanlei2000/douyin_download/pkg/model)。容器检查参考 [GIF89a](https://www.w3.org/Graphics/GIF/spec-gif89a.txt)、[WebP RIFF](https://developers.google.com/speed/webp/docs/riff_container)、[PNG/APNG](https://www.w3.org/TR/png-3/)。检查容器和帧结构并不等于解码所有像素或验证所有视频编码，浏览器支持仍影响播放。
@@ -157,5 +157,5 @@ cd app/server && SAVE_DIR=./videos TRIM_PKGVAR=./var node server.js
 
 - 支持普通视频及 JPEG、PNG、WebP、GIF 图集。静态图集按接口顺序逐张下载；实况图同时保存图片和配对 MP4；动态封面与 GIF 表情分别识别，支持原始 GIF、APNG、动画 WebP，直播不在本次范围。
 - 使用局域网配置的快捷指令只能在可连接 NAS 的网络运行；远程入口需 Safari 已登录飞牛。抖音风控、验证码、接口变化仍可能导致解析失败。
-- 所有管理、下载和文件接口需要应用会话或 Bearer 访问密钥。仍建议使用 NAS HTTPS 入口，避免将明文 8866 端口暴露到公网。
+- 当前分支取消应用登录；Cookie 导入/删除仍要求 NAS HTTPS 入口（本机调试除外），Cookie 明文不返回接口、不写日志或任务记录。
 - 请只下载自己有权保存的内容，尊重创作者版权。

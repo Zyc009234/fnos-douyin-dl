@@ -1,7 +1,7 @@
 #!/var/apps/nodejs_v22/target/bin/node
 'use strict';
 // CGI 入口：把 /cgi/ThirdParty/DouyinDL/index.cgi/<path> 转发给本机下载服务。
-// 走飞牛自身的域名和端口，远程访问（FN Connect / 域名 / 反代）也能打开，应用仍使用自己的访问密钥会话，不信任客户端提供的飞牛用户 Header。
+// 走飞牛自身的域名和端口，远程访问（FN Connect / 域名 / 反代）也能打开，本应用不额外要求登录。
 
 const http = require('http');
 const fs = require('fs');
@@ -33,22 +33,16 @@ if (rel.includes('..')) {
 }
 
 const headers = {};
-// Bridge proof attests CGI transport metadata only; the application session is
-// still mandatory. Never forward NAS cookies, client bridge headers or X-Trim-*.
+// Bridge proof attests CGI HTTPS metadata only, not an application identity.
+// Never forward NAS cookies, old app sessions, Authorization or X-Trim-* headers.
 try {
   const root = env.TRIM_PKGVAR || '/var/apps/DouyinDL/var';
   const key = fs.readFileSync(path.join(root, 'cgi-bridge.key'));
   headers['X-Dydl-Bridge'] = key.toString('hex');
   headers['X-Dydl-Secure'] = /^(on|1)$/i.test(env.HTTPS || '') || env.REQUEST_SCHEME === 'https' ? '1' : '0';
-  headers['X-Dydl-Client'] = env.REMOTE_ADDR || 'cgi';
 } catch (e) {}
 if (env.HTTP_HOST) headers.Host = env.HTTP_HOST;
 if (env.HTTP_ORIGIN) headers.Origin = env.HTTP_ORIGIN;
-if (env.HTTP_X_DYDL_CSRF) headers['X-Dydl-Csrf'] = env.HTTP_X_DYDL_CSRF;
-if (env.HTTP_AUTHORIZATION) headers.Authorization = env.HTTP_AUTHORIZATION;
-const session = String(env.HTTP_COOKIE || '').split(';').map(s => s.trim()).find(s => /^douyindl_session=[A-Za-z0-9_-]+$/.test(s));
-if (session) headers.Cookie = session;
-
 if (env.CONTENT_TYPE) headers['Content-Type'] = env.CONTENT_TYPE;
 if (env.CONTENT_LENGTH) headers['Content-Length'] = env.CONTENT_LENGTH;
 if (env.HTTP_RANGE) headers['Range'] = env.HTTP_RANGE;
@@ -66,7 +60,6 @@ const req = http.request(
     for (const k of ['content-type', 'content-length', 'content-range', 'accept-ranges', 'content-disposition', 'cache-control', 'location']) {
       if (res.headers[k]) head += `${k}: ${res.headers[k]}\r\n`;
     }
-    for (const cookie of res.headers['set-cookie'] || []) head += `Set-Cookie: ${cookie}\r\n`;
     for (const name of ['x-content-type-options', 'referrer-policy', 'x-frame-options']) if (res.headers[name]) head += `${name}: ${res.headers[name]}\r\n`;
     out.write(head + '\r\n');
     res.pipe(out);

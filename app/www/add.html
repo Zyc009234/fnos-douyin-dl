@@ -19,7 +19,6 @@
       <button class="btn" id="closeBtn">关闭</button>
     </div>
   </main>
-<script src="static/access-client.js"></script>
 <script>
 (async function () {
   const q = new URLSearchParams(location.search);
@@ -47,8 +46,7 @@
     return;
   }
   try {
-    await ensureAccess();
-    const res = await apiFetch(sharedText ? 'api/share?json=1' : 'api/download', {
+    const res = await fetch(sharedText ? 'api/share?json=1' : 'api/download', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(sharedText ? { text: sharedText } : info),
