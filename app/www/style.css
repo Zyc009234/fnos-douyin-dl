@@ -196,3 +196,7 @@ h3 { margin: 14px 0 6px; font-size: 14px; }
 #galleryVideo[hidden], #galleryImage[hidden] { display: none; }
 #galleryPair { margin: 0 auto; }
 #gifUrl { width: 100%; }
+
+.donation figure { margin: 16px 0 12px; }
+.donation figure img { display: block; width: 240px; max-width: 100%; height: auto; background: #fff; border-radius: 8px; }
+.donation figcaption { max-width: 420px; margin-top: 8px; }

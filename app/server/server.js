@@ -10,7 +10,7 @@ const os = require('os');
 const { gifInfo } = require('./gif');
 const { findAwemeId, resolveAweme, findChromium } = require('./resolve');
 const { inspectChromium } = require('./browser');
-const { createAccess } = require('./access');
+const { createRequestPolicy } = require('./request-policy');
 const { createCookieStore } = require('./cookie-store');
 const { downloadVideo } = require('./video-download');
 const { IMAGE_MIME, httpUrls } = require('./media');
@@ -32,7 +32,7 @@ const MAX_HISTORY = 200;
 
 fs.mkdirSync(VAR_DIR, { recursive: true });
 fs.mkdirSync(DEFAULT_SAVE_DIR, { recursive: true });
-const access = createAccess(VAR_DIR);
+const policy = createRequestPolicy(VAR_DIR);
 const cookieStore = createCookieStore(VAR_DIR);
 
 // ---------- 保存位置 ----------
@@ -218,7 +218,7 @@ function addGif(value) {
   saveHistory(); pump(); return { task, duplicate: false };
 }
 
-// 供已鉴权的外部客户端配置 POST 入口（访问密钥只能放 Authorization Header）
+// 供外部客户端配置无需应用登录的 POST 入口
 function shareUrls() {
   const ips = [];
   for (const list of Object.values(os.networkInterfaces())) {
@@ -229,7 +229,7 @@ function shareUrls() {
   return ips.map((ip) => `http://${ip}:${PORT}/api/share`);
 }
 
-// 已鉴权 POST 支持 JSON、表单、纯文本；Cookie 和访问密钥不能放在分享 URL 中
+// POST 支持 JSON、表单、纯文本；抖音 Cookie 不能放在分享 URL 中
 function shareText(raw, url) {
   const parts = [url.searchParams.get('text') || ''];
   try {
@@ -409,27 +409,13 @@ const server = http.createServer(async (req, res) => {
       return serveStatic(res, f);
     }
 
-    // Only HTML/static assets and the login endpoint are public. No NAS headers,
-    // loopback address, query key or referer can substitute for authentication.
-    if (p === '/api/auth/login' && req.method === 'POST') {
-      if (url.search || !access.originAllowed(req)) return sendJson(res, 403, { error: '禁止跨站登录或 URL 密钥' });
-      const body = JSON.parse(await readBody(req, 2048));
-      const result = access.login(req, typeof body.key === 'string' ? body.key : '');
-      if (result.error) return sendJson(res, result.status, { error: result.error });
-      res.setHeader('Set-Cookie', result.cookie);
-      return sendJson(res, 200, { ok: true, csrf: result.csrf });
-    }
-    const user = access.identity(req);
-    if (!user) return sendJson(res, 401, { error: '请先使用应用访问密钥登录', code: 'AUTH_REQUIRED' });
-    if (!['GET', 'HEAD'].includes(req.method) && !access.mutationAllowed(req, user)) return sendJson(res, 403, { error: '会话校验失败，请刷新页面', code: 'CSRF' });
-    if (p === '/api/auth/session' && req.method === 'GET') return sendJson(res, 200, { ok: true, csrf: user.csrf || '', cookieTransport: access.cookieTransport(req) });
-    if (p === '/api/auth/logout' && req.method === 'POST') {
-      res.setHeader('Set-Cookie', access.logout(req, user)); return sendJson(res, 200, { ok: true });
-    }
+    // The application is intentionally available without login. Retain the
+    // existing same-origin restriction on mutations, without sessions/CSRF keys.
+    if (!['GET', 'HEAD'].includes(req.method) && !policy.originAllowed(req)) return sendJson(res, 403, { error: '不接受跨站修改请求', code: 'CROSS_SITE' });
     if (p === '/api/cookie') {
       if (url.search) return sendJson(res, 400, { error: 'Cookie 不允许放在 URL 中' });
-      if (req.method === 'GET') return sendJson(res, 200, cookieStore.status());
-      if (['POST', 'DELETE'].includes(req.method) && !access.cookieTransport(req)) return sendJson(res, 403, { error: '请通过 NAS 的 HTTPS 应用入口管理 Cookie；明文局域网端口不接收 Cookie', code: 'HTTPS_REQUIRED' });
+      if (req.method === 'GET') return sendJson(res, 200, { ...cookieStore.status(), canManage: policy.cookieTransport(req) });
+      if (['POST', 'DELETE'].includes(req.method) && !policy.cookieTransport(req)) return sendJson(res, 403, { error: '请通过 NAS 的 HTTPS 应用入口管理 Cookie；明文局域网端口不接收 Cookie', code: 'HTTPS_REQUIRED' });
       if (req.method === 'POST') {
         try { const body = JSON.parse(await readBody(req)); return sendJson(res, 200, cookieStore.import(body.cookie)); }
         catch (e) { return sendJson(res, 400, { error: e.code?.startsWith('COOKIE_') ? e.message : 'Cookie 格式无效', code: e.code?.startsWith('COOKIE_') ? e.code : 'COOKIE_INPUT' }); }
@@ -464,7 +450,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, duplicate, task: publicTask(task) });
     }
     // 分享链接下载：默认返回纯文本，方便快捷指令直接显示为通知；管理页带 ?json=1
-    if (p === '/api/share' && req.method === 'GET') return sendJson(res, 405, { error: '请使用已鉴权的 POST，或打开 /add 分享页面' });
+    if (p === '/api/share' && req.method === 'GET') return sendJson(res, 405, { error: '请使用 POST，或打开 /add 分享页面' });
     if (req.method === 'POST' && p === '/api/share') {
       const raw = await readBody(req);
       const text = shareText(raw, url);

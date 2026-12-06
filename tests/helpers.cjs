@@ -4,18 +4,16 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const root = path.resolve(__dirname, '..');
-const sessions = new Map();
-async function fetch(url, options = {}) {
-  const session = sessions.get(new URL(url).origin);
-  const headers = new Headers(options.headers || {});
-  if (session) { if (!headers.has('Cookie')) headers.set('Cookie', session.cookie); if (!headers.has('X-Dydl-Csrf')) headers.set('X-Dydl-Csrf', session.csrf); }
-  return global.fetch(url, { ...options, headers });
-}
-async function startServer(t, { mocked = true, browser = 'ready', mediaUrl, detail, history, resolveError, detailSequence, resolveDelay = 0, gifOrigin } = {}) {
+const fetch = (...args) => global.fetch(...args);
+async function startServer(t, { mocked = true, browser = 'ready', mediaUrl, detail, history, resolveError, detailSequence, resolveDelay = 0, gifOrigin, legacyKey } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'douyindl-test-'));
   const bin = path.join(dir, 'chromium');
+  if (legacyKey) {
+    fs.mkdirSync(path.join(dir, 'var'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'var/access-key.txt'), legacyKey);
+  }
   if (history) {
-    fs.mkdirSync(path.join(dir, 'var'));
+    fs.mkdirSync(path.join(dir, 'var'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'var/history.json'), JSON.stringify(history));
   }
   if (browser !== 'missing') {
@@ -23,7 +21,7 @@ async function startServer(t, { mocked = true, browser = 'ready', mediaUrl, deta
     fs.chmodSync(bin, 0o755);
   }
   const child = spawn(process.execPath, [mocked ? 'tests/fixtures/run-server.cjs' : 'app/server/server.js'], {
-    cwd: root, env: { ...process.env, PORT: '0', TRIM_SERVICE_PORT: '', TRIM_PKGVAR: path.join(dir, 'var'), SAVE_DIR: path.join(dir, 'videos'), TRIM_DATA_SHARE_PATHS: '', CHROMIUM: bin, DOUYINDL_ACCESS_KEY: 'test-access-key-not-a-real-secret-123456789', TEST_GIF_ORIGIN: gifOrigin || '', TEST_RESOLVE_DELAY: String(resolveDelay), TEST_RESOLVE_ERROR: resolveError || '', TEST_DETAIL_SEQUENCE: detailSequence ? JSON.stringify(detailSequence) : '', TEST_MEDIA_URL: mediaUrl || '', TEST_AWEME_DETAIL: detail ? JSON.stringify(detail) : '' }, stdio: ['ignore', 'pipe', 'pipe'],
+    cwd: root, env: { ...process.env, PORT: '0', TRIM_SERVICE_PORT: '', TRIM_PKGVAR: path.join(dir, 'var'), SAVE_DIR: path.join(dir, 'videos'), TRIM_DATA_SHARE_PATHS: '', CHROMIUM: bin, DOUYINDL_ACCESS_KEY: legacyKey || '', TEST_GIF_ORIGIN: gifOrigin || '', TEST_RESOLVE_DELAY: String(resolveDelay), TEST_RESOLVE_ERROR: resolveError || '', TEST_DETAIL_SEQUENCE: detailSequence ? JSON.stringify(detailSequence) : '', TEST_MEDIA_URL: mediaUrl || '', TEST_AWEME_DETAIL: detail ? JSON.stringify(detail) : '' }, stdio: ['ignore', 'pipe', 'pipe'],
   });
   t.after(async () => {
     if (child.exitCode === null) { child.kill(); await new Promise((r) => child.once('exit', r)); }
@@ -40,10 +38,6 @@ async function startServer(t, { mocked = true, browser = 'ready', mediaUrl, deta
     });
     child.once('exit', (code) => { clearTimeout(timer); reject(new Error('Server exited ' + code + ': ' + errors)); });
   });
-  const login = await global.fetch(base + '/api/auth/login', { method: 'POST', body: JSON.stringify({ key: 'test-access-key-not-a-real-secret-123456789' }) });
-  if (!login.ok) throw new Error('Test session login failed');
-  const cookie = login.headers.get('set-cookie').split(';')[0], { csrf } = await login.json();
-  sessions.set(base, { cookie, csrf }); t.after(() => sessions.delete(base));
-  return { base, dir, bin, child, cookie, csrf, key: 'test-access-key-not-a-real-secret-123456789' };
+  return { base, dir, bin, child };
 }
 module.exports = { startServer, root, fetch };
