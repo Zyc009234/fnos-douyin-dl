@@ -2,7 +2,7 @@
   --bg: #f4f5f7;
   --panel: #ffffff;
   --text: #1f2329;
-  --muted: #8a8f99;
+  --muted: #68717e;
   --line: #e8e9ec;
   --accent: #fe2c55;
   --accent-2: #25f4ee;
@@ -200,3 +200,32 @@ h3 { margin: 14px 0 6px; font-size: 14px; }
 .donation figure { margin: 16px 0 12px; }
 .donation figure img { display: block; width: 240px; max-width: 100%; height: auto; background: #fff; border-radius: 8px; }
 .donation figcaption { max-width: 420px; margin-top: 8px; }
+
+/* Default screen: paste, tasks, files. Optional features use native disclosures. */
+.tools-heading { margin: 24px 4px 10px; color: var(--muted); font-size: 13px; font-weight: 500; }
+.tool { padding: 0; margin: 0 0 8px; }
+.tool > summary { padding: 14px 20px; min-height: 48px; color: var(--text); font-size: 14px; font-weight: 600; }
+.tool[open] > summary { border-bottom: 1px solid var(--line); }
+.tool > .tool-body { padding: 4px 20px 16px; }
+.tool > p, .tool > details { margin: 14px 20px; }
+.tool-body > p, .tool > p { overflow-wrap: anywhere; }
+.save-location { margin-top: 12px; display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.save-location code { background: none; border: 0; padding: 0; }
+.text-button { border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; padding: 4px; }
+#shareMsg, #taskMsg, #browserNotice { overflow-wrap: anywhere; }
+#gifUrl { font: inherit; padding: 10px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
+summary:focus-visible, .btn:focus-visible, .text-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+@media (max-width: 560px) {
+  header .muted { font-size: 12px; }
+  input[type="text"], input[type="url"], textarea, #shareText, #shortcutAddress { font-size: 16px; }
+  .tool { padding: 0; }
+  .tool > summary { padding: 14px 16px; }
+  .tool > .tool-body { padding: 4px 16px 16px; }
+  .tool > p, .tool > details { margin-left: 16px; margin-right: 16px; }
+  .text-button { min-height: 44px; }
+  .share-row { flex-wrap: wrap; }
+  .share-row input { flex-basis: 100%; }
+}
+
+.task-error { font-size: 13px; overflow-wrap: anywhere; }
+.list li.empty.msg-err { color: var(--err); }
