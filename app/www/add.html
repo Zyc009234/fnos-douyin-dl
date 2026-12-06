@@ -19,6 +19,7 @@
       <button class="btn" id="closeBtn">关闭</button>
     </div>
   </main>
+<script src="static/request-client.js"></script>
 <script>
 (async function () {
   const q = new URLSearchParams(location.search);
@@ -46,15 +47,12 @@
     return;
   }
   try {
-    const res = await fetch(sharedText ? 'api/share?json=1' : 'api/download', {
+    if (typeof dydlRequestJSON !== 'function') throw new Error('页面请求组件未加载，请刷新页面重试。');
+    const data = await dydlRequestJSON(sharedText ? 'api/share?json=1' : 'api/download', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(sharedText ? { text: sharedText } : info),
     });
-    let data;
-    try { data = await res.json(); }
-    catch (e) { throw new Error('接口未返回有效数据（HTTP ' + res.status + '）。请刷新飞牛管理页后重新打开应用，或对比 8866 直连入口。'); }
-    if (!res.ok) throw new Error(data.message || data.error || '发送失败（HTTP ' + res.status + '）');
     document.getElementById('title').textContent = data.task.title || '抖音视频';
     document.getElementById('author').textContent = data.task.author ? '@' + data.task.author : '';
     status.textContent = data.duplicate ? '这个视频已经在下载列表里了' : '已加入下载队列 ✓';

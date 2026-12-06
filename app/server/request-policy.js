@@ -2,10 +2,12 @@
 const crypto = require('crypto');
 const { privateSecret } = require('./private-files');
 
-// No application login, session or access key. The bridge secret only proves
-// that HTTPS metadata came from our CGI, rather than a caller-supplied header.
+// No application login, session or access key. The bridge secret identifies
+// our local CGI; its browser writes additionally require an automatic CSRF token.
 function createRequestPolicy(root) {
   const bridge = privateSecret(root, 'cgi-bridge.key').toString('hex');
+  // In memory only: restart invalidates cached page tokens, not user logins.
+  const requestToken = crypto.randomBytes(32).toString('hex');
   const loopback = req => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
   function proxied(req) {
     const value = req.headers['x-dydl-bridge'];
@@ -27,6 +29,12 @@ function createRequestPolicy(root) {
       return ['http:', 'https:'].includes(origin.protocol) && origin.host === req.headers.host;
     } catch (e) { return false; }
   }
-  return { cookieTransport, originAllowed };
+  function writeAllowed(req) {
+    if (!proxied(req)) return originAllowed(req);
+    const value = req.headers['x-dydl-request-token'];
+    return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value) &&
+      crypto.timingSafeEqual(Buffer.from(value, 'hex'), Buffer.from(requestToken, 'hex'));
+  }
+  return { cookieTransport, originAllowed, proxied, writeAllowed, requestToken };
 }
 module.exports = { createRequestPolicy };

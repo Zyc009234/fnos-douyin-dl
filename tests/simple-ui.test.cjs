@@ -7,6 +7,7 @@ const vm = require('node:vm');
 const { root } = require('./helpers.cjs');
 const inline = name => fs.readFileSync(path.join(root, 'app/www', name), 'utf8').match(/<script>([\s\S]*?)<\/script>/)[1];
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status });
+const client = fs.readFileSync(path.join(root, 'app/www/request-client.js'), 'utf8');
 const tick = () => new Promise(setImmediate);
 
 async function page(overrides = {}, pathname = '/cgi/ThirdParty/DouyinDL/index.cgi/') {
@@ -22,10 +23,10 @@ async function page(overrides = {}, pathname = '/cgi/ThirdParty/DouyinDL/index.c
   const defaults = {
     'api/setup': { browser: { ready: true, message: '已就绪', platform: 'linux', arch: 'x64' }, shortcutAvailable: true },
     'api/settings': { saveDir: '/videos', defaultDir: '/videos' }, 'api/tasks': { tasks: [], saveDir: '/videos' },
-    'api/files': { files: [] }, 'api/cookie': { state: 'none', canManage: true },
+    'api/request-token': { token: '1'.repeat(64) }, 'api/files': { files: [] }, 'api/cookie': { state: 'none', canManage: true },
   };
   const context = vm.createContext({
-    URL, URLSearchParams, location: { href: 'http://nas:5666' + pathname, pathname, search: '', origin: 'http://nas:5666', assign: url => redirects.push(url) },
+    URL, URLSearchParams, Headers, location: { href: 'http://nas:5666' + pathname, pathname, search: '', origin: 'http://nas:5666', assign: url => redirects.push(url) },
     document: { querySelector: get, querySelectorAll: () => [] },
     sessionStorage: { setItem: (k, v) => storage.set(k, v) },
     fetch: async (url, options) => {
@@ -37,6 +38,7 @@ async function page(overrides = {}, pathname = '/cgi/ThirdParty/DouyinDL/index.c
     },
     setTimeout() {}, setInterval() {}, confirm: () => true,
   });
+  vm.runInContext(client, context);
   vm.runInContext(inline('index.html'), context);
   await tick();
   return { get, calls, redirects, context, overrides };
@@ -73,10 +75,12 @@ test('CGI paste submission keeps a relative endpoint, Cookie choice and busy fee
   const p = await page({ 'api/share?json=1': () => new Promise(resolve => { finish = resolve; }) });
   p.get('#shareText').value = '  分享作品  '; p.get('#useCookie').checked = false;
   const pending = p.get('#shareBtn').onclick();
+  await tick();
   assert.equal(p.get('#shareBtn').disabled, true); assert.equal(p.get('#shareBtn').textContent, '解析中…');
   const c = p.calls.find(c => c.url === 'api/share?json=1');
   assert.deepEqual(JSON.parse(c.options.body), { text: '分享作品', useCookie: false });
-  assert.deepEqual(Object.keys(c.options.headers), ['Content-Type']);
+  assert.equal(c.options.headers.get('Content-Type'), 'application/json');
+  assert.equal(c.options.headers.get('X-Dydl-Request-Token'), '1'.repeat(64));
   assert.equal(new URL(c.url, 'http://nas:5666/cgi/ThirdParty/DouyinDL/index.cgi/').pathname, '/cgi/ThirdParty/DouyinDL/index.cgi/api/share');
   finish(json({ ok: true, task: { title: '作品' } })); await pending;
   assert.match(p.get('#shareMsg').textContent, /已加入下载队列/); assert.equal(p.get('#shareText').value, '');
@@ -123,10 +127,10 @@ for (const [name, response, expected] of [
 ]) {
   test('iPhone receiving page shows ' + name + ' without closing the failed page', async () => {
     const nodes = new Map(); const get = id => { if (!nodes.has(id)) nodes.set(id, {}); return nodes.get(id); };
-    await vm.runInNewContext(inline('add.html'), {
-      URLSearchParams, location: { search: '?text=example', pathname: '/add' }, history: { replaceState() {} },
+    await vm.runInNewContext(client + '\n' + inline('add.html'), {
+      URLSearchParams, Headers, location: { search: '?text=example', pathname: '/add' }, history: { replaceState() {} },
       document: { getElementById: get }, window: { opener: {}, close() { assert.fail('must not close'); } },
-      fetch: response, setTimeout() { assert.fail('must not schedule close'); },
+      fetch: async url => url === 'api/request-token' ? json({ token: '1'.repeat(64) }) : response(), setTimeout() { assert.fail('must not schedule close'); },
     });
     assert.match(get('status').textContent, expected); assert.equal(get('status').className, 'status err');
   });

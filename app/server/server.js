@@ -411,9 +411,19 @@ const server = http.createServer(async (req, res) => {
       return serveStatic(res, f);
     }
 
-    // The application is intentionally available without login. Retain the
-    // existing same-origin restriction on mutations, without sessions/CSRF keys.
-    if (!['GET', 'HEAD'].includes(req.method) && !policy.originAllowed(req)) return sendJson(res, 403, { error: '不接受跨站修改请求', code: 'CROSS_SITE' });
+    // The fnOS gateway rewrites Host to localhost. Only our authenticated local
+    // CGI plus a valid page token can use that path; direct 8866 keeps Origin checks.
+    if (!['GET', 'HEAD'].includes(req.method) && !policy.writeAllowed(req)) {
+      return sendJson(res, 403, policy.proxied(req)
+        ? { error: '页面安全校验已失效，请重试或刷新页面', code: 'CGI_TOKEN_INVALID' }
+        : { error: '不接受跨站修改请求', code: 'CROSS_SITE' });
+    }
+    if (req.method === 'GET' && p === '/api/request-token') {
+      if (url.search) return sendJson(res, 400, { error: '页面校验接口不接受 URL 参数' });
+      // No CORS, cookies or login. Other sites cannot read this JSON or send the
+      // custom write header through a successful browser CORS preflight.
+      return sendJson(res, 200, { token: policy.requestToken });
+    }
     if (p === '/api/cookie') {
       if (url.search) return sendJson(res, 400, { error: 'Cookie 不允许放在 URL 中' });
       if (req.method === 'GET') return sendJson(res, 200, { ...cookieStore.status(), canManage: policy.cookieTransport(req) });

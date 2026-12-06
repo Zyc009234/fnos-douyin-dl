@@ -154,6 +154,7 @@ test('task and file UI show the optional-cover warning and never show saved tier
     $: get, document: { querySelectorAll: () => [] }, esc: s => String(s || '').replace(/</g, '&lt;').replace(/>/g, '&gt;'),
     fmtTime: () => '', fmtSize: () => '', fetch: async url => new Response(JSON.stringify(url === 'api/tasks' ? { tasks } : { files: [entry] })),
   });
+  vm.runInContext(fs.readFileSync(path.join(root, 'app/www/request-client.js'), 'utf8'), context);
   vm.runInContext(html.slice(html.indexOf('async function requestJSON'), html.indexOf('// 生成书签：')), context);
   vm.runInContext(html.slice(html.indexOf('const STATUS'), html.indexOf('let galleryFiles')), context);
   await vm.runInContext('loadTasks()', context); await delay(0);
