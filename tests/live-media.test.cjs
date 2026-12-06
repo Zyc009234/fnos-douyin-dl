@@ -88,10 +88,10 @@ test('WebP and APNG covers retain every original byte and MIME; static cover can
  }
 });
 
-test('missing dynamic cover never reports a fully successful group or leaves the main video behind',async t=>{
+test('static-only dynamic cover is skipped with a warning while the valid main video is published',async t=>{
  const source=await cdn(t,(req,res)=>respond(res,req.url==='/video'?motion.mp4:still.png));
  const {base,dir}=await startServer(t,{detail:{video:{...video(source.base+'/video'),animated_cover:photo(source.base+'/static')}}});
- await submit(base);const failed=await settled(base);assert.equal(failed.status,'error');assert.match(failed.error,/动态封面|MP4/);assert.deepEqual(fs.readdirSync(path.join(dir,'videos')),[]);
+ await submit(base);const done=await settled(base);assert.equal(done.status,'done',done.error);assert.equal(done.coverSkipped,true);assert.match(done.mediaNotice,/视频已保存.*动态封面.*跳过/);assert.deepEqual(done.files.map(n=>path.basename(n)),['001.mp4']);assert.equal(done.itemCount,1);assert.deepEqual(fs.readFileSync(path.join(dir,'videos',done.files[0])),motion.mp4);
 });
 
 test('GIF in an album is independently identified by bytes, while animated WebP is generic animation',async t=>{
@@ -160,11 +160,11 @@ test('expired paired URLs refresh the entire group once, preserve Cookie isolati
  assert.deepEqual(source.requests.map(r=>r.url),['/photo','/expired','/photo','/motion']);assert.ok(source.requests.every(r=>!r.headers.cookie&&!r.headers.authorization));assert.equal(fs.readdirSync(path.join(dir,'videos')).length,1);
 });
 
-test('video plus dynamic cover preserves original requested quality when its full group must refresh',async t=>{
+test('expired optional cover preserves the downloaded high tier without refreshing or replacing the video',async t=>{
  const source=await cdn(t,(req,res)=>{if(req.url==='/expired-cover'){res.writeHead(410);res.end('expired');}else respond(res,req.url.includes('video')?motion.mp4:motion.webp);});
  const d=(size,cover)=>({video:{play_addr:{width:size,height:size,url_list:[source.base+'/video-'+size]},dynamic_cover:photo(source.base+cover)}});
- const {base}=await startServer(t,{detailSequence:[d(1080,'/expired-cover'),d(720,'/cover')]});await submit(base);const done=await settled(base);
- assert.equal(done.status,'done',done.error);assert.equal(done.refreshed,true);assert.equal(done.requestedQuality.width,1080);assert.equal(done.selectedQuality.width,720);assert.equal(done.downgraded,true);assert.match(done.qualityNotice,/降级/);
+ const {base,dir}=await startServer(t,{detailSequence:[d(1080,'/expired-cover'),d(720,'/cover')]});await submit(base);const done=await settled(base);
+ assert.equal(done.status,'done',done.error);assert.equal(done.refreshed,undefined);assert.equal(done.requestedQuality.width,1080);assert.equal(done.selectedQuality.width,1080);assert.equal(done.downgraded,false);assert.equal(done.coverSkipped,true);assert.match(done.mediaNotice,/动态封面.*跳过/);assert.equal(JSON.parse(fs.readFileSync(path.join(dir,'var/resolve-test.json'))).calls,1);
 });
 
 test('fresh server recovers completed live group and deduplication from persisted history and media index',async t=>{

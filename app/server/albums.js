@@ -16,6 +16,14 @@ const isGroup = name => PREFIXES.some(p=>name.startsWith(p));
 const isImage = name => Object.hasOwn(IMAGE_MIME, path.extname(name).toLowerCase());
 const isMedia = name => isImage(name) || path.extname(name).toLowerCase() === '.mp4';
 const kinds = items => [...new Set(items.map(f=> f.role.startsWith('live_')?'live_photo': ['dynamic_cover','gif','animation'].includes(f.role)?f.role:null).filter(Boolean))];
+function coverNotice(type) {
+  const saved = type === 'video' ? '视频已保存' : type === 'live_album' ? '实况图片及配对短视频已完整保存' : '图集已保存';
+  return saved + '，动态封面不可用，已跳过。';
+}
+function clearSavedMedia(task) {
+  task.file = ''; task.files = []; task.completed = 0; task.mediaItems = []; task.mediaKinds = [];
+  for (const key of ['albumDir', 'selectedQuality', 'downgraded', 'qualityNotice', 'coverSkipped', 'mediaNotice']) delete task[key];
+}
 function safeSavedFile(root, name) {
   if(typeof name!=='string'||name.includes('\\')||name.includes('\0')||path.isAbsolute(name))return null;
   const parts=name.split('/');
@@ -56,7 +64,8 @@ function groupData(root,name) {
     const stat=fs.statSync(file);
     return [{...f,name:relative,type:isImage(f.name)?'image':'video',size:stat.size,mtime:stat.mtimeMs}];
   });
-  return {type:meta.type,files,recorded,mediaKinds:kinds(files),incomplete:files.length!==recorded.length};
+  return {type:meta.type,files,recorded,mediaKinds:kinds(files),incomplete:files.length!==recorded.length,
+    ...(meta.coverSkipped === true ? {coverSkipped:true,mediaNotice:files.length===recorded.length?coverNotice(meta.type):'下载时已跳过不可用的动态封面。'} : {})};
 }
 function listSavedMedia(root) {
   const result=[];
@@ -66,7 +75,8 @@ function listSavedMedia(root) {
       const st=fs.statSync(path.join(root,e.name));result.push({name:e.name,type:isImage(e.name)?'image':'video',role:path.extname(e.name)==='.gif'?'gif':undefined,size:st.size,mtime:st.mtimeMs});
     }else if(e.isDirectory()&&isGroup(e.name)){
       const data=groupData(root,e.name), files=data?.files;
-      if(files?.length)result.push({name:e.name,type:'album',mediaType:data.type,mediaKinds:data.mediaKinds,incomplete:data.incomplete,files,count:files.length,size:files.reduce((n,f)=>n+f.size,0),mtime:Math.max(...files.map(f=>f.mtime))});
+      if(files?.length)result.push({name:e.name,type:'album',mediaType:data.type,mediaKinds:data.mediaKinds,incomplete:data.incomplete,
+        ...(data.coverSkipped ? {coverSkipped:true,mediaNotice:data.mediaNotice} : {}),files,count:files.length,size:files.reduce((n,f)=>n+f.size,0),mtime:Math.max(...files.map(f=>f.mtime))});
     }
   }
   return result.sort((a,b)=>b.mtime-a.mtime);
@@ -122,7 +132,7 @@ function reserveDirectory(root,base,type) {
 }
 async function downloadAlbum(task,root,base,onProgress) {
   const stage=fs.mkdtempSync(path.join(root,'.douyindl-album-'));
-  let destination;const files=[];
+  let destination,coverSkipped=false;const files=[];
   const assets=task.assets||task.images.map((image,i)=>({...image,role:'image',pair:String(i+1).padStart(3,'0')}));
   const width=Math.max(3,String(assets.length).length);
   try{
@@ -139,7 +149,17 @@ async function downloadAlbum(task,root,base,onProgress) {
           info={ext:'.mp4',format:'mp4',animated:true,role:asset.role};
           if(asset.role==='video'){task.selectedQuality=sub.selectedQuality;task.requestedQuality=sub.requestedQuality;task.downgraded=sub.downgraded;}
           if(sub.qualityNotice)task.qualityNotice=(task.qualityNotice?task.qualityNotice+'；':'')+(asset.role==='live_video'?`实况 ${asset.pair}：`:'')+sub.qualityNotice;
-        }else{tmp=path.join(stage,'current.part');info=await fetchImage(asset,tmp,task);}
+        }else{
+          tmp=path.join(stage,'current.part');
+          const before=task.received;
+          try{info=await fetchImage(asset,tmp,task);}
+          catch(e){
+            // Only the cover is optional. Still images, GIFs and live-photo
+            // motion tracks must all succeed before their group is published.
+            if(asset.role!=='dynamic_cover')throw e;
+            task.received=before;coverSkipped=true;continue;
+          }
+        }
         const stem=asset.role==='dynamic_cover'?'cover':asset.pair||String(i+1).padStart(width,'0');
         const name=stem+info.ext;
         fs.renameSync(tmp,path.join(stage,name));
@@ -147,10 +167,12 @@ async function downloadAlbum(task,root,base,onProgress) {
         task.completed=files.length;onProgress();
       }catch(e){throw Object.assign(new Error(`第 ${i+1}/${assets.length} ${task.type==='album'?'张':'个资源'}下载失败：${e.message}；未保留不完整媒体组`),{code:e.code});}
     }
-    fs.writeFileSync(path.join(stage,META),JSON.stringify({v:1,type:task.type,files}),{flag:'wx',mode:0o600});
+    fs.writeFileSync(path.join(stage,META),JSON.stringify({v:1,type:task.type,files,...(coverSkipped?{coverSkipped:true}:{})}),{flag:'wx',mode:0o600});
     destination=reserveDirectory(root,base,task.type);fs.renameSync(stage,destination);
     task.albumDir=path.basename(destination);task.files=files.map(f=>task.albumDir+'/'+f.name);
     task.mediaItems=files.map(f=>({...f,name:task.albumDir+'/'+f.name}));task.mediaKinds=kinds(files);task.total=task.received;
-  }catch(e){fs.rmSync(stage,{recursive:true,force:true});if(destination){try{fs.rmdirSync(destination);}catch(ignored){}}task.completed=0;task.files=[];task.mediaItems=[];throw e;}
+    task.itemCount=task.completed=files.length;
+    if(coverSkipped){task.coverSkipped=true;task.mediaNotice=coverNotice(task.type);}
+  }catch(e){fs.rmSync(stage,{recursive:true,force:true});if(destination){try{fs.rmdirSync(destination);}catch(ignored){}}clearSavedMedia(task);throw e;}
 }
-module.exports={safeSavedFile,listSavedMedia,deleteAlbum,downloadAlbum};
+module.exports={safeSavedFile,listSavedMedia,deleteAlbum,downloadAlbum,clearSavedMedia};

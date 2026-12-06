@@ -296,8 +296,9 @@ async function loadTasks() {
         <div class="main">
           <div class="title">${album ? '[' + esc(mediaLabel(t)) + '] ' : ''}${esc(t.title)}</div>
           <div class="muted">${t.author ? '@' + esc(t.author) + ' · ' : ''}${fmtTime(t.createdAt)}${sub ? ' · ' + sub : ''}</div>
-          ${t.selectedQuality ? `<div class="muted">已保存档位：${esc(t.selectedQuality.label)}${t.selectedQuality.bitRate ? ' · ' + (t.selectedQuality.bitRate / 1000000).toFixed(2) + ' Mbps' : ''}</div>` : ''}
-          ${t.qualityNotice ? `<div class="msg-err">${esc(t.qualityNotice)}</div>` : ''}
+          ${t.status === 'done' && t.selectedQuality ? `<div class="muted">已保存档位：${esc(t.selectedQuality.label)}${t.selectedQuality.bitRate ? ' · ' + (t.selectedQuality.bitRate / 1000000).toFixed(2) + ' Mbps' : ''}</div>` : ''}
+          ${t.status === 'done' && t.qualityNotice ? `<div class="msg-err">${esc(t.qualityNotice)}</div>` : ''}
+          ${t.status === 'done' && t.mediaNotice ? `<div class="msg-err" role="status">${esc(t.mediaNotice)}</div>` : ''}
           ${t.status === 'downloading' ? `<div class="bar"><i style="width:${album ? Math.floor((t.completed || 0) / t.itemCount * 100) : pct}%"></i></div>` : ''}
         </div>
         <span class="tag ${t.status}">${STATUS[t.status] || t.status}</span>
@@ -327,6 +328,7 @@ async function loadFiles() {
       <div class="main">
         <div class="title">${esc(f.name)}</div>
         <div class="muted">${album ? esc(label) + ' · ' + f.count + ' 个文件 · ' : ''}${f.incomplete ? '资源缺失，可重新提交下载 · ' : ''}${fmtSize(f.size)} · ${fmtTime(f.mtime)}</div>
+        ${f.mediaNotice ? `<div class="msg-err" role="status">${esc(f.mediaNotice)}</div>` : ''}
       </div>
       <div class="actions">
         ${album || image ? `<button class="btn ghost small" data-gallery="${index}">${album ? '查看' + esc(label) : '查看图片'}</button>` : `<button class="btn ghost small" data-play="${esc(href)}">播放</button>`}
@@ -342,7 +344,7 @@ function mediaLabel(entry) {
   const type = entry.mediaType || entry.type;
   if (type === 'live_album') return '实况图集';
   if (type === 'gif') return 'GIF 表情';
-  if (type === 'video' && (entry.group || entry.mediaKinds?.includes('dynamic_cover'))) return '视频与动态封面';
+  if (type === 'video') return entry.mediaKinds?.includes('dynamic_cover') ? '视频与动态封面' : '视频';
   return entry.mediaKinds?.includes('gif') ? '图集与 GIF 表情' : entry.mediaKinds?.includes('animation') ? '动态图集' : '图集';
 }
 let galleryFiles = [], galleryIndex = 0;

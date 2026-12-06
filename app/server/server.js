@@ -14,7 +14,7 @@ const { createRequestPolicy } = require('./request-policy');
 const { createCookieStore } = require('./cookie-store');
 const { downloadVideo } = require('./video-download');
 const { IMAGE_MIME, httpUrls } = require('./media');
-const { safeSavedFile, listSavedMedia, deleteAlbum, downloadAlbum } = require('./albums');
+const { safeSavedFile, listSavedMedia, deleteAlbum, downloadAlbum, clearSavedMedia } = require('./albums');
 
 // 部分网络环境 IPv6 不通，优先使用 IPv4
 dns.setDefaultResultOrder('ipv4first');
@@ -87,6 +87,7 @@ try {
       t.status = 'error';
       t.error = '服务重启，任务中断';
     }
+    if (t.status === 'error') clearSavedMedia(t);
   }
 } catch (e) {
   tasks = [];
@@ -266,6 +267,7 @@ function pump() {
         next.status = 'done';
       })
       .catch((e) => {
+        clearSavedMedia(next);
         next.status = 'error';
         next.error = e.message || String(e);
       })
@@ -296,8 +298,8 @@ async function download(task) {
   try { return await run(); }
   catch (e) {
     if (e.code !== 'MEDIA_URL_EXPIRED' || !task.awemeId || task.refreshed) throw e;
-    // Refresh the full paired/group resource set, never keep a half live photo
-    // or silently drop the dynamic cover when signed addresses expire.
+    // Required media still refresh as a complete group. Optional cover errors
+    // are handled in downloadAlbum without discarding a valid main video.
     task.refreshed = true;
     const info = await resolveWithCookie(task.awemeId, task.useCookie !== false);
     if (info.type !== task.type || !!info.assets?.length !== task.group) throw new Error('作品类型已变化，请重新提交');
