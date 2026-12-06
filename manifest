@@ -1,5 +1,5 @@
 appname=DouyinDL
-version=1.1.2
+version=1.1.3
 display_name=抖音下载
 desc=复制抖音作品链接下载到 NAS，支持静态图集、Cookie 登录态与高清择优、实况图片配对视频和原始动图预览。
 source=thirdparty
@@ -12,4 +12,4 @@ desktop_applaunchname=DouyinDL.Application
 service_port=8866
 checkport=true
 ctl_stop=true
-changelog=1.1.2：1）动态封面降级：封面无效时保留有效主视频并明确提示，实况配对资源继续保证完整，失败清理同步清除已保存档位；2）界面简化：首屏保留粘贴下载、任务和已下载，其余功能默认折叠，保留全部功能并完善 CGI、网络及接口错误提示。
+changelog=1.1.3：修复飞牛 CGI 入口因 Host 被改写为 localhost 导致的跨站误报。页面自动获取防跨站令牌并随写请求发送，CGI 转发，后端校验可信桥接及有效令牌；不恢复登录，8866 同源检查、Cookie HTTPS 限制和全部既有功能保留，无需修改 NAS 网关。升级后请关闭旧应用窗口并重新打开。
