@@ -178,21 +178,16 @@
   </div>
 </dialog>
 
+<script src="static/request-client.js"></script>
 <script>
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmtSize = (n) => !n ? '' : n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : (n / 1024).toFixed(0) + ' KB';
 const fmtTime = (t) => new Date(t).toLocaleString('zh-CN', { hour12: false });
 
-// CGI may return an HTML login/proxy page with HTTP 200. Never render that body.
 async function requestJSON(url, options) {
-  const response = await fetch(url, options);
-  let data;
-  try { data = await response.json(); }
-  catch (e) { throw new Error('接口未返回有效数据（HTTP ' + response.status + '）。若从飞牛桌面打开，请刷新飞牛管理页后重新打开应用；也可对比 8866 直连入口。'); }
-  if (!data || typeof data !== 'object') throw new Error('接口返回的数据格式不正确，请重新打开应用后重试。');
-  if (!response.ok) throw Object.assign(new Error(data.message || data.error || '请求失败（HTTP ' + response.status + '）'), { code: data.code });
-  return data;
+  if (typeof dydlRequestJSON !== 'function') throw new Error('页面请求组件未加载，请刷新页面重试。');
+  return dydlRequestJSON(url, options);
 }
 
 // 生成书签：把源码和当前访问 NAS 的地址拼成 javascript: 链接。

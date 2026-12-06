@@ -95,8 +95,8 @@ python3 tools/build-shortcut.py --verify-signed .shortcut-build/signed.shortcut
 
 打开 `http://NAS地址:8866/` 即可使用下载、任务、文件、设置及预览，无需应用访问密钥、会话或 Authorization Header。应用不再生成/读取 `access-key.txt`，也不使用 `DOUYINDL_ACCESS_KEY` 环境变量；升级前已有的文件会保留但不再生效，无需手工删除。能连接服务的设备可使用和管理这些功能。
 
-- 旧的 `/api/auth/login`、`/api/auth/session`、`/api/auth/logout` 及登录弹窗已移除。写接口保留已有的同源 Origin 检查，普通同源页面和无 Origin 的客户端无需 CSRF Token；GET 不创建下载任务。
-- CGI 不转发 NAS Cookie、旧应用会话、Authorization 或 CSRF Header。私有 bridge key 只用于验证 CGI 提供的 HTTPS 传输信息，不是应用登录密钥。Cookie 的原有 HTTPS 导入/删除限制保留：基于 CGI 的 `HTTPS`/`REQUEST_SCHEME` 判断，不能通过客户端 Header 冒充；本机开发回环地址可调试。8866 普通下载和管理不要求 HTTPS 或登录。
+- 旧的 `/api/auth/login`、`/api/auth/session`、`/api/auth/logout` 及登录弹窗已移除。8866 直连写接口保留已有的同源 Origin 检查，普通同源请求和无 Origin 的直连客户端无需手工令牌；页面仍会自动附带防跨站令牌。GET 不创建下载任务。
+- CGI 不转发 NAS Cookie、旧应用会话、Authorization 或旧版登录用的 `X-Dydl-Csrf` Header，仅新增转发页面自动携带的 `X-Dydl-Request-Token`。私有 bridge key 用于确认请求来自本机 CGI，并验证 CGI 提供的 HTTPS 传输信息，不是应用登录密钥。Cookie 的原有 HTTPS 导入/删除限制保留：基于 CGI 的 `HTTPS`/`REQUEST_SCHEME` 判断，不能通过客户端 Header 冒充；本机开发回环地址可调试。8866 普通下载和管理不要求 HTTPS 或登录。
 - 管理页「更多功能与设置 → Cookie 与清晰度（可选）」可导入、替换、查看本地状态、删除。仅接受 douyin.com 及子域的请求头字符串，或常见浏览器 JSON 数组（`name/value/domain/path/expirationDate`，时间为 Unix 秒）；最大 32KB / 128 条。纯请求头不带有效期，不能凭导入成功推定未过期。
 - 在自己的浏览器登录抖音，开发者工具 Network 里找到 douyin.com 请求的 Cookie 并复制，或导出该域 JSON；通过 NAS HTTPS 入口粘贴到导入框。不要把 Cookie 发到聊天、截图、分享 URL 或日志。导入后输入框立即清空，不回显 Cookie。
 - 数据使用 AES-256-GCM 保存为私有目录的 `cookies.enc.json`，密钥 `cookie-encryption.key` 也只在本机（均为 0600）。这是静态加密，不能防止 NAS 管理员或已取得同一系统账号的人读取。备份/迁移时两者同属敏感数据。
@@ -104,6 +104,18 @@ python3 tools/build-shortcut.py --verify-signed .shortcut-build/signed.shortcut
 - 「检查本地状态」只检查本地记录和已知到期时间；公共作品解析成功仍显示“已用于解析，登录态未持续验证”，不假装在线验活。明确的登录要求会标记需重新登录；风控/验证码或 CDN 403 不能证明 Cookie 失效。点击「打开抖音重新登录」在自己的浏览器登录后，再导入新 Cookie。没有账号密码登录或代过验证码功能。
 - 失效时不会悄悄改用匿名状态；可以更新 Cookie，或在「Cookie 与清晰度（可选）」中取消「使用已导入的抖音 Cookie」明确匿名重试。删除只移除 NAS 保存值，已在解析的任务可能仍使用旧快照；要撤销登录需同时在抖音退出设备。新导入的 Cookie 不会被旧任务的失败回调覆盖。
 - 应用不再做用户身份区分；能连接服务的设备均可使用、替换或删除导入的抖音登录态，也可管理保存文件。
+
+## 飞牛 CGI 自动防跨站校验
+
+飞牛网关可能把外部 `Host: NAS地址:5666` 改为内部 `localhost`。本应用不修改 NAS 网关，也不把内部 Host 与外部 Origin 直接比较后误拒绝用户操作。
+
+管理页及 iPhone/书签接收页在首次写请求前自动从同一入口的 `GET api/request-token` 取得随机令牌，通过 `X-Dydl-Request-Token` 请求头发送。CGI 只白名单转发该请求头，并从私有目录注入桥接证明；后端只有在请求来自本机、桥接证明正确且令牌有效时才接受 CGI 写入。缺失或伪造令牌的 CGI 写入（包括没有 Origin 的请求）仍被拒绝，不会仅因 Host 是 localhost 或 Origin 为 null 而放行。用户不需要登录、读密钥、复制令牌或修改快捷指令。
+
+令牌仅存在服务与页面内存中，服务重启后失效；接口明确返回 `CGI_TOKEN_INVALID` 时，页面自动重新取令牌并最多重试一次。这个拒绝发生在业务修改之前；普通下载失败、网络中断或其他接口错误不会自动重发，避免重复操作。令牌不写入 URL、localStorage、任务、历史或日志；令牌接口禁止缓存，不启用 CORS，JSON 使用 nosniff，页面请求限定同源。
+
+直接访问 8866 时，令牌不能绕过原有 Origin 检查。CGI 的 Cookie 导入/删除仍另外要求可信 HTTPS 入口，令牌有效也不能通过明文入口导入 Cookie。飞牛本身的登录仍由飞牛管理，不新增应用登录。
+
+自写客户端如果直接调用 CGI 写接口，需先从该入口读取 `api/request-token`，再把返回值放入 `X-Dydl-Request-Token` 请求头；不能放在 URL 或请求正文里。旧版无 Origin 的 8866 直连调用保持兼容。标准页面、成品快捷指令及书签会自动完成以上步骤。升级后请关闭旧应用窗口再从飞牛桌面重新打开一次，以加载新页面；无需重新导入或签名快捷指令。
 
 ## 高清选择与降级
 

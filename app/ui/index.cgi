@@ -43,6 +43,7 @@ try {
 } catch (e) {}
 if (env.HTTP_HOST) headers.Host = env.HTTP_HOST;
 if (env.HTTP_ORIGIN) headers.Origin = env.HTTP_ORIGIN;
+if (env.HTTP_X_DYDL_REQUEST_TOKEN) headers['X-Dydl-Request-Token'] = env.HTTP_X_DYDL_REQUEST_TOKEN;
 if (env.CONTENT_TYPE) headers['Content-Type'] = env.CONTENT_TYPE;
 if (env.CONTENT_LENGTH) headers['Content-Length'] = env.CONTENT_LENGTH;
 if (env.HTTP_RANGE) headers['Range'] = env.HTTP_RANGE;
